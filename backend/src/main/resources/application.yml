@@ -1,0 +1,55 @@
+spring:
+  application:
+    name: seatwise-api
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:seatwise}
+    username: ${DB_USERNAME:seatwise}
+    password: ${DB_PASSWORD:seatwise_local_db_password_change_me}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:20}
+      minimum-idle: 3
+      connection-timeout: 30000
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: true
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:seatwise_local_redis_password_change_me}
+      timeout: 2s
+  jackson:
+    serialization:
+server:
+  port: ${SERVER_PORT:8080}
+  error:
+    include-message: always
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: never
+app:
+  jwt:
+    secret: ${JWT_SECRET:seatwise-local-jwt-secret-change-before-any-public-deployment-2026}
+    expiration-minutes: ${JWT_EXPIRATION_MINUTES:720}
+  cors:
+    allowed-origin: ${FRONTEND_ORIGIN:http://localhost:5173}
+  holds:
+    duration-minutes: ${HOLD_DURATION_MINUTES:8}
+    expiry-sweep-ms: ${HOLD_EXPIRY_SWEEP_MS:15000}
+logging:
+  level:
+    com.seatwise: INFO

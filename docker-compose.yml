@@ -1,0 +1,72 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: seatwise-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-seatwise}
+      POSTGRES_USER: ${POSTGRES_USER:-seatwise}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-seatwise_local_db_password_change_me}
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - seatwise_postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:8-alpine
+    container_name: seatwise-redis
+    restart: unless-stopped
+    command: ["sh", "-c", "redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-seatwise_local_redis_password_change_me}
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - seatwise_redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  backend:
+    profiles: ["app"]
+    build: ./backend
+    container_name: seatwise-backend
+    restart: unless-stopped
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_DB:-seatwise}
+      DB_USERNAME: ${POSTGRES_USER:-seatwise}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-seatwise_local_db_password_change_me}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-seatwise_local_redis_password_change_me}
+      JWT_SECRET: ${JWT_SECRET:-seatwise-local-jwt-secret-change-before-any-public-deployment-2026}
+      FRONTEND_ORIGIN: http://localhost:5173
+      HOLD_DURATION_MINUTES: ${HOLD_DURATION_MINUTES:-8}
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  frontend:
+    profiles: ["app"]
+    build: ./frontend
+    container_name: seatwise-frontend
+    restart: unless-stopped
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+
+volumes:
+  seatwise_postgres_data:
+  seatwise_redis_data:
