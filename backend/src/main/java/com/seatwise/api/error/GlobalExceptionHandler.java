@@ -1,5 +1,5 @@
 package com.seatwise.api.error;
-import org.springframework.http.*; import org.springframework.web.bind.MethodArgumentNotValidException; import org.springframework.web.bind.annotation.*;
+import org.springframework.http.*; import org.springframework.http.converter.HttpMessageNotReadableException; import org.springframework.web.bind.MethodArgumentNotValidException; import org.springframework.web.bind.annotation.*;
 import java.time.Instant; import java.util.*;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -8,6 +8,7 @@ public class GlobalExceptionHandler {
   String message=ex.getBindingResult().getFieldErrors().stream().findFirst().map(e->e.getField()+" "+e.getDefaultMessage()).orElse("Validation failed");
   return response(HttpStatus.BAD_REQUEST,message);
  }
+ @ExceptionHandler(HttpMessageNotReadableException.class) public ResponseEntity<Map<String,Object>> handleUnreadableBody(HttpMessageNotReadableException ex){return response(HttpStatus.BAD_REQUEST,"Request body is missing or malformed.");}
  @ExceptionHandler(Exception.class) public ResponseEntity<Map<String,Object>> handleUnexpected(Exception ex){
   return response(HttpStatus.INTERNAL_SERVER_ERROR,"An unexpected server error occurred. Check the backend logs for details.");
  }

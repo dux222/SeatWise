@@ -33,12 +33,23 @@ Both return `{ token, user: { id, firstName, lastName, email, role } }`.
 
 Payment body: `{ "outcome": "SUCCESS", "method": "UPI" }`. `outcome` can be `SUCCESS` or `FAILURE`; `method` can be `UPI`, `CARD` or `NETBANKING`. This is a simulator only and does not process money.
 
-## Organizer / admin
+## Organizer applications
 
 | Method | Path | Access | Purpose |
 |---|---|---|---|
-| GET | `/admin/summary` | Organizer or admin | Event, booking, revenue and seat-state metrics |
-| POST | `/admin/events` | Organizer or admin | Publish an event and generate initial seat inventory |
+| GET | `/organizer-applications/mine` | Customer | Read the current account's application state |
+| POST | `/organizer-applications` | Customer | Apply or resubmit after rejection |
+
+Application body: `{ "organizationName": "Northside Events", "description": "Community music events." }`. New applications enter `PENDING`. An admin approval changes the account role to `ORGANIZER`; sign out and back in to refresh the JWT role.
+
+## Organizer workspace
+
+| Method | Path | Access | Purpose |
+|---|---|---|---|
+| GET | `/organizer/summary` | Organizer | Metrics scoped to events owned by the current organizer |
+| GET | `/organizer/events` | Organizer | List events owned by the current organizer |
+| POST | `/organizer/events` | Organizer | Publish an event and generate initial seat inventory |
+| PUT | `/organizer/events/{eventId}` | Owning organizer | Edit event details without changing its seat inventory |
 
 Create event body:
 
@@ -57,6 +68,19 @@ Create event body:
 ```
 
 The event must be at least one hour in the future. The initial generated layout uses ten seats per row and three price tiers.
+
+## Admin console
+
+| Method | Path | Access | Purpose |
+|---|---|---|---|
+| GET | `/admin/summary` | Admin | Platform-wide event, booking, revenue and inventory metrics |
+| GET | `/admin/applications` | Admin | List organizer applications awaiting review |
+| POST | `/admin/applications/{applicationId}/decision` | Admin | Approve or reject with an optional/required note |
+| GET | `/admin/events` | Admin | List events across all organizers and statuses |
+| POST | `/admin/events/{eventId}/moderation` | Admin | Hide, restore or remove a listing with a reason |
+| GET | `/admin/audit` | Admin | Read the most recent 50 admin actions |
+
+Application decision body: `{ "decision": "APPROVED", "note": "" }` or `{ "decision": "REJECTED", "note": "Please add more event history." }`. Moderation body: `{ "action": "HIDE", "reason": "Needs a policy review." }`. `HIDE` moves a listing to draft, `RESTORE` republishes a hidden listing, and `REMOVE` marks it cancelled while preserving its records and bookings.
 
 ## Error format
 

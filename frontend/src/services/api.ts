@@ -3,7 +3,7 @@ export interface UserProfile { id: string; firstName: string; lastName: string; 
 export interface AuthResponse { token: string; user: UserProfile }
 export interface EventListing {
   id: string; title: string; category: string; description: string; venue: string; city: string;
-  eventDate: string; imageUrl: string | null; priceFrom: number; availableSeats: number; organizerName: string
+  eventDate: string; imageUrl: string | null; priceFrom: number; availableSeats: number; organizerName: string; status?: 'DRAFT' | 'PUBLISHED' | 'CANCELLED'
 }
 export interface Seat { id: string; seatCode: string; sectionName: string; rowLabel: string; seatNumber: number; price: number; status: 'AVAILABLE' | 'HELD' | 'BOOKED' }
 export interface Booking {
@@ -14,15 +14,10 @@ export interface Booking {
 export interface PaymentResponse { status: string; message: string; providerReference: string | null; booking: Booking }
 export interface AdminSummary { publishedEvents: number; confirmedBookings: number; pendingBookings: number; grossRevenue: number; availableSeats: number; heldSeats: number; bookedSeats: number }
 export interface CreateEventInput { title: string; category: string; description: string; venue: string; city: string; eventDate: string; imageUrl: string; seatCount: number; basePrice: number }
-export interface UpdateEventInput {
-  title: string
-  category: string
-  description: string
-  venue: string
-  city: string
-  eventDate: string
-  imageUrl: string
-}
+export interface UpdateEventInput { title: string; category: string; description: string; venue: string; city: string; eventDate: string; imageUrl: string }
+export interface OrganizerApplication { id: string; applicantId: string; applicantName: string; applicantEmail: string; organizationName: string; description: string; status: 'PENDING' | 'APPROVED' | 'REJECTED'; submittedAt: string; reviewedAt: string | null; reviewNote: string | null }
+export interface ManagedEvent { id: string; title: string; category: string; city: string; eventDate: string; status: 'DRAFT' | 'PUBLISHED' | 'CANCELLED'; organizerName: string; organizerEmail: string; moderationNote: string | null; createdAt: string }
+export interface AuditEntry { id: string; actorName: string; action: string; targetType: string; targetId: string; reason: string | null; createdAt: string }
 
 const TOKEN_KEY = 'seatwise_token'
 const USER_KEY = 'seatwise_user'
@@ -43,10 +38,14 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (token) headers.set('Authorization', `Bearer ${token}`)
   const response = await fetch(`/api/v1${path}`, { ...options, headers })
   const text = await response.text()
-  const payload: unknown = text ? JSON.parse(text) as unknown : null
+  let payload: unknown = null
+  if (text) {
+    try { payload = JSON.parse(text) as unknown } catch { payload = text }
+  }
   if (!response.ok) {
     const message = typeof payload === 'object' && payload !== null && 'message' in payload
-      ? String((payload as { message: unknown }).message) : `Request failed (${response.status})`
+      ? String((payload as { message: unknown }).message)
+      : typeof payload === 'string' && payload.trim() ? payload : `Request failed (${response.status})`
     throw new ApiError(message, response.status)
   }
   return payload as T
@@ -65,12 +64,15 @@ export const api = {
   cancel: (bookingId: string) => request<Booking>(`/bookings/${bookingId}/cancel`, { method: 'POST' }),
   releaseHold: (bookingId: string) => request<Booking>(`/bookings/${bookingId}/hold`, { method: 'DELETE' }),
   adminSummary: () => request<AdminSummary>('/admin/summary'),
-  createEvent: (data: CreateEventInput) => request<EventListing>('/admin/events', { method: 'POST', body: JSON.stringify(data) }),
-    myEvents: () => request<EventListing[]>('/admin/events/mine'),
-
-  updateEvent: (eventId: string, data: UpdateEventInput) =>
-    request<EventListing>(`/admin/events/${eventId}`, {
-      method: 'PUT',
-      body: JSON.stringify(data)
-    }),
+  organizerSummary: () => request<AdminSummary>('/organizer/summary'),
+  createEvent: (data: CreateEventInput) => request<EventListing>('/organizer/events', { method: 'POST', body: JSON.stringify(data) }),
+  organizerEvents: () => request<EventListing[]>('/organizer/events'),
+  updateEvent: (id: string, data: UpdateEventInput) => request<EventListing>(`/organizer/events/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  myOrganizerApplication: () => request<OrganizerApplication | null>('/organizer-applications/mine'),
+  applyToOrganize: (organizationName: string, description: string) => request<OrganizerApplication>('/organizer-applications', { method: 'POST', body: JSON.stringify({ organizationName, description }) }),
+  adminApplications: () => request<OrganizerApplication[]>('/admin/applications'),
+  decideOrganizerApplication: (id: string, decision: 'APPROVED' | 'REJECTED', note: string) => request<OrganizerApplication>(`/admin/applications/${id}/decision`, { method: 'POST', body: JSON.stringify({ decision, note }) }),
+  adminEvents: () => request<ManagedEvent[]>('/admin/events'),
+  moderateEvent: (id: string, action: 'HIDE' | 'RESTORE' | 'REMOVE', reason: string) => request<ManagedEvent>(`/admin/events/${id}/moderation`, { method: 'POST', body: JSON.stringify({ action, reason }) }),
+  auditLog: () => request<AuditEntry[]>('/admin/audit'),
 }

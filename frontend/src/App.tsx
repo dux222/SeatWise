@@ -6,15 +6,16 @@ import {
   Users, X, Zap, AlertCircle, RefreshCw, CircleHelp, Building2, BarChart3
 } from 'lucide-react'
 import {
-  api, clearSession, getStoredUser, saveSession, type AdminSummary, type Booking, type CreateEventInput,
-  type EventListing, type Seat, type UpdateEventInput, type UserProfile
+  api, clearSession, getStoredUser, saveSession, type AdminSummary, type AuditEntry, type Booking, type CreateEventInput,
+  type EventListing, type ManagedEvent, type OrganizerApplication, type Seat, type UpdateEventInput, type UserProfile
 } from './services/api'
 import './seatwise.css'
 import './ui-refresh.css'
 
 const categories = ['All events', 'Music', 'Comedy', 'Theatre', 'Conference']
-type View = 'discover' | 'dashboard' | 'organizer'
+type View = 'discover' | 'dashboard' | 'organizer' | 'admin'
 type AuthMode = 'login' | 'register'
+type ModerationAction = 'HIDE' | 'RESTORE' | 'REMOVE'
 const currency = (value: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(value)
 const dateLabel = (value: string) => new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(value))
 const dateParts = (value: string) => ({ day: new Intl.DateTimeFormat('en-IN', { day: '2-digit' }).format(new Date(value)), month: new Intl.DateTimeFormat('en-IN', { month: 'short' }).format(new Date(value)).toUpperCase() })
@@ -34,14 +35,21 @@ function App() {
   const [secondsLeft, setSecondsLeft] = useState(0)
   const [bookings, setBookings] = useState<Booking[]>([])
   const [summary, setSummary] = useState<AdminSummary | null>(null)
-  const [organizerEvents, setOrganizerEvents] = useState<EventListing[]>([])
+  const [ownedEvents, setOwnedEvents] = useState<EventListing[]>([])
+  const [applications, setApplications] = useState<OrganizerApplication[]>([])
+  const [managedEvents, setManagedEvents] = useState<ManagedEvent[]>([])
+  const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([])
+  const [organizerApplication, setOrganizerApplication] = useState<OrganizerApplication | null>(null)
+  const [applicationOpen, setApplicationOpen] = useState(false)
+  const [editingEvent, setEditingEvent] = useState<EventListing | null>(null)
+  const [moderationRequest, setModerationRequest] = useState<{ event: ManagedEvent; action: ModerationAction } | null>(null)
   const [authOpen, setAuthOpen] = useState(false)
   const [authMode, setAuthMode] = useState<AuthMode>('login')
   const [authError, setAuthError] = useState('')
   const [notice, setNotice] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [mobileMenu, setMobileMenu] = useState(false)
-  const canManage = user?.role === 'ADMIN' || user?.role === 'ORGANIZER'
+  const isAdmin = user?.role === 'ADMIN'
 
   const loadEvents = useCallback(async () => {
     setLoadingEvents(true)
@@ -57,6 +65,10 @@ function App() {
 
   useEffect(() => { void api.health().then(() => setApiOnline(true)).catch(() => setApiOnline(false)); void loadEvents() }, [loadEvents])
   useEffect(() => { void loadBookings() }, [loadBookings])
+  useEffect(() => {
+    setOrganizerApplication(null)
+    if (user?.role === 'CUSTOMER') void api.myOrganizerApplication().then(setOrganizerApplication).catch(() => undefined)
+  }, [user])
   useEffect(() => {
     if (!hold?.expiresAt) { setSecondsLeft(0); return }
     const update = () => setSecondsLeft(Math.max(0, Math.floor((new Date(hold.expiresAt!).getTime() - Date.now()) / 1000)))
@@ -110,12 +122,13 @@ function App() {
     try {
       const response = authMode === 'login' ? await api.login(data.email, data.password) : await api.register(data.firstName, data.lastName, data.email, data.password)
       saveSession(response); setUser(response.user); setAuthOpen(false); showNotice('success', `Welcome ${response.user.firstName}. You're signed in.`)
+      if (response.user.role === 'CUSTOMER') void api.myOrganizerApplication().then(setOrganizerApplication).catch(() => setOrganizerApplication(null))
       if (selectedEvent && selectedSeats.length) { setBusy(false); await createHold(true); return }
     } catch (error) { setAuthError(messageOf(error)) }
     finally { setBusy(false) }
   }
 
-  async function signOut() { clearSession(); setUser(null); setBookings([]); setSummary(null); setView('discover'); showNotice('info', 'You have been signed out.') }
+  async function signOut() { clearSession(); setUser(null); setBookings([]); setSummary(null); setOwnedEvents([]); setApplications([]); setManagedEvents([]); setAuditEntries([]); setOrganizerApplication(null); setView('discover'); showNotice('info', 'You have been signed out.') }
 
   async function cancelBooking(booking: Booking) {
     if (!window.confirm(`Cancel booking ${booking.reference}?`)) return
@@ -125,43 +138,57 @@ function App() {
 
   async function openOrganizer() {
     setView('organizer')
+    setSummary(null)
+    try { const [nextSummary, nextEvents] = await Promise.all([api.organizerSummary(), api.organizerEvents()]); setSummary(nextSummary); setOwnedEvents(nextEvents) } catch (error) { showNotice('error', messageOf(error)) }
+  }
+
+  async function openAdmin() {
+    setView('admin')
+    setSummary(null)
     try {
-      const [dashboard, myEvents] = await Promise.all([
-        api.adminSummary(),
-        api.myEvents()
-      ])
-      setSummary(dashboard)
-      setOrganizerEvents(myEvents)
-    } catch (error) {
-      showNotice('error', messageOf(error))
-    }
+      const [nextSummary, nextApplications, nextEvents, nextAudit] = await Promise.all([api.adminSummary(), api.adminApplications(), api.adminEvents(), api.auditLog()])
+      setSummary(nextSummary); setApplications(nextApplications); setManagedEvents(nextEvents); setAuditEntries(nextAudit)
+    } catch (error) { showNotice('error', messageOf(error)) }
   }
 
   async function createEvent(data: CreateEventInput) {
     setBusy(true)
-    try { await api.createEvent(data); await loadEvents(); setSummary(await api.adminSummary()); showNotice('success', 'Your event has been published with generated seat inventory.') }
+    try { await api.createEvent(data); await loadEvents(); await openOrganizer(); showNotice('success', 'Your event has been published with generated seat inventory.') }
     catch (error) { showNotice('error', messageOf(error)); throw error }
     finally { setBusy(false) }
   }
 
-  async function updateEvent(eventId: string, data: UpdateEventInput) {
+  async function submitOrganizerApplication(data: { organizationName: string; description: string }) {
     setBusy(true)
-    try {
-      await api.updateEvent(eventId, data)
-      await loadEvents()
-      const [dashboard, myEvents] = await Promise.all([
-        api.adminSummary(),
-        api.myEvents()
-      ])
-      setSummary(dashboard)
-      setOrganizerEvents(myEvents)
-      showNotice('success', 'Event updated successfully.')
-    } catch (error) {
-      showNotice('error', messageOf(error))
-      throw error
-    } finally {
-      setBusy(false)
-    }
+    try { setOrganizerApplication(await api.applyToOrganize(data.organizationName, data.description)); setApplicationOpen(false); showNotice('success', 'Application submitted. An admin will review it.') }
+    catch (error) { showNotice('error', messageOf(error)) }
+    finally { setBusy(false) }
+  }
+
+  async function updateOwnedEvent(eventId: string, data: UpdateEventInput) {
+    setBusy(true)
+    try { await api.updateEvent(eventId, data); await loadEvents(); await openOrganizer(); setEditingEvent(null); showNotice('success', 'Your event details have been updated.') }
+    catch (error) { showNotice('error', messageOf(error)); throw error }
+    finally { setBusy(false) }
+  }
+
+  async function decideApplication(application: OrganizerApplication, decision: 'APPROVED' | 'REJECTED') {
+    const note = decision === 'REJECTED' ? window.prompt('Why is this application being rejected?') : ''
+    if (note === null) return
+    try { await api.decideOrganizerApplication(application.id, decision, note); await openAdmin(); showNotice('success', decision === 'APPROVED' ? `${application.applicantName} is now an organizer. They need to sign in again.` : 'Application rejected with a review note.') }
+    catch (error) { showNotice('error', messageOf(error)) }
+  }
+
+  function moderateManagedEvent(event: ManagedEvent, action: ModerationAction) {
+    setModerationRequest({ event, action })
+  }
+
+  async function submitModeration(reason: string) {
+    if (!moderationRequest) return
+    const { event, action } = moderationRequest
+    const pastTense = { HIDE: 'hidden', RESTORE: 'restored', REMOVE: 'removed' }[action]
+    try { await api.moderateEvent(event.id, action, reason); setModerationRequest(null); await loadEvents(); await openAdmin(); showNotice('success', `Event ${pastTense} and the action was recorded.`) }
+    catch (error) { showNotice('error', messageOf(error)); throw error }
   }
 
   const featured = events[0]
@@ -172,7 +199,8 @@ function App() {
         <nav className={`sw-nav ${mobileMenu ? 'is-open' : ''}`}>
           <button className={view === 'discover' ? 'active' : ''} onClick={() => { setView('discover'); setMobileMenu(false) }}>Discover</button>
           {user && <button className={view === 'dashboard' ? 'active' : ''} onClick={() => { setView('dashboard'); setMobileMenu(false) }}>My bookings</button>}
-          {canManage && <button className={view === 'organizer' ? 'active' : ''} onClick={() => { void openOrganizer(); setMobileMenu(false) }}>Organizer studio</button>}
+          {user?.role === 'ORGANIZER' && <button className={view === 'organizer' ? 'active' : ''} onClick={() => { void openOrganizer(); setMobileMenu(false) }}>Organizer studio</button>}
+          {isAdmin && <button className={view === 'admin' ? 'active' : ''} onClick={() => { void openAdmin(); setMobileMenu(false) }}>Admin console</button>}
         </nav>
         <div className="sw-header-right">
 {user ? (
@@ -220,25 +248,20 @@ function App() {
           <div className="sw-discovery"><label className="sw-search"><Search size={17} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search events, artists or places" /></label><div className="sw-category-tabs">{categories.map((item) => <button key={item} className={category === item ? 'active' : ''} onClick={() => setCategory(item)}>{item}</button>)}</div></div>
           {loadingEvents ? <div className="sw-loading"><RefreshCw className="spin" /> Loading published events…</div> : filteredEvents.length ? <div className="sw-event-grid">{filteredEvents.map((event, index) => <EventCard key={event.id} event={event} index={index} onSelect={() => void openEvent(event)} />)}</div> : <div className="sw-empty"><Ticket size={28} /><b>{apiOnline ? 'No events match your search' : 'Connect the SeatWise API to load events'}</b><span>{apiOnline ? 'Try another search or category.' : 'Start PostgreSQL, Redis and the Spring Boot backend, then refresh.'}</span><button className="sw-button sw-button-outline" onClick={() => void loadEvents()}>Refresh events</button></div>}
         </section>
-        <section className="sw-organizer-banner sw-wrap"><div className="sw-organizer-icon"><Building2 size={24} /></div><div><small>FOR EVENT ORGANIZERS</small><h3>Put your next event in the spotlight.</h3><p>Publish an event, configure seat inventory and track bookings from one workspace.</p></div>{canManage ? <button className="sw-button sw-button-primary" onClick={() => void openOrganizer()}>Open organizer studio <ArrowRight size={16} /></button> : <button className="sw-button sw-button-outline" onClick={() => { setAuthMode('login'); setAuthOpen(true) }}>Organizer access <ArrowUpRight size={16} /></button>}</section>
+        <section className="sw-organizer-banner sw-wrap"><div className="sw-organizer-icon"><Building2 size={24} /></div><div><small>FOR EVENT ORGANIZERS</small><h3>Put your next event in the spotlight.</h3><p>{user?.role === 'CUSTOMER' ? organizerApplication?.status === 'PENDING' ? 'Your application is with the admin team for review.' : organizerApplication?.status === 'APPROVED' ? 'Approved. Sign out and back in to activate your organizer workspace.' : organizerApplication?.status === 'REJECTED' ? `Application not approved: ${organizerApplication.reviewNote ?? 'You can apply again with more details.'}` : 'Apply for organizer access. An admin reviews each application.' : 'Publish events, manage your listings, and track bookings from one workspace.'}</p></div>{user?.role === 'ORGANIZER' ? <button className="sw-button sw-button-primary" onClick={() => void openOrganizer()}>Open organizer studio <ArrowRight size={16} /></button> : user?.role === 'ADMIN' ? <button className="sw-button sw-button-outline" onClick={() => void openAdmin()}>Open admin console <ArrowRight size={16} /></button> : user?.role === 'CUSTOMER' ? organizerApplication?.status === 'PENDING' ? <button className="sw-button sw-button-outline" disabled>Application pending</button> : organizerApplication?.status === 'APPROVED' ? <button className="sw-button sw-button-outline" onClick={() => void signOut()}>Sign out to activate</button> : <button className="sw-button sw-button-outline" onClick={() => setApplicationOpen(true)}>{organizerApplication?.status === 'REJECTED' ? 'Apply again' : 'Apply to organize'} <ArrowUpRight size={16} /></button> : <button className="sw-button sw-button-outline" onClick={() => { setAuthMode('register'); setAuthOpen(true) }}>Create customer account to apply <ArrowUpRight size={16} /></button>}</section>
       </main>}
 
       {view === 'dashboard' && <DashboardView user={user} bookings={bookings} onCancel={cancelBooking} onDiscover={() => setView('discover')} />}
-      {view === 'organizer' && (
-        <OrganizerView
-          summary={summary}
-          events={organizerEvents}
-          busy={busy}
-          onCreate={createEvent}
-          onUpdate={updateEvent}
-          onRefresh={openOrganizer}
-        />
-      )}
+      {view === 'organizer' && user?.role === 'ORGANIZER' && <OrganizerView summary={summary} events={ownedEvents} busy={busy} onCreate={createEvent} onEdit={setEditingEvent} onRefresh={openOrganizer} />}
+      {view === 'admin' && isAdmin && <AdminView summary={summary} applications={applications} events={managedEvents} audit={auditEntries} onDecide={decideApplication} onModerate={moderateManagedEvent} onRefresh={openAdmin} />}
 
       <footer className="sw-footer sw-wrap"><a className="sw-brand" href="#top"><span className="sw-brand-icon"><Ticket size={18} /></span><span>seat<span>wise</span></span></a><span>Designed for the moments that matter.</span><span>Portfolio project · Demo payments only</span></footer>
 
       {selectedEvent && <EventModal event={selectedEvent} seats={seats} selectedSeats={selectedSeats} hold={hold} secondsLeft={secondsLeft} busy={busy} onClose={() => { if (hold) { void api.releaseHold(hold.id).catch(() => undefined); setHold(null) } setSelectedEvent(null) }} onToggleSeat={toggleSeat} onHold={createHold} onPay={makePayment} onRefresh={() => void api.seats(selectedEvent.id).then(setSeats)} />}
       {authOpen && <AuthModal mode={authMode} busy={busy} error={authError} onMode={setAuthMode} onClose={() => setAuthOpen(false)} onSubmit={handleAuthSubmit} />}
+      {applicationOpen && user?.role === 'CUSTOMER' && <OrganizerApplicationModal busy={busy} onClose={() => setApplicationOpen(false)} onSubmit={submitOrganizerApplication} />}
+      {editingEvent && user?.role === 'ORGANIZER' && <OrganizerEventEditModal event={editingEvent} busy={busy} onClose={() => setEditingEvent(null)} onSubmit={(data) => updateOwnedEvent(editingEvent.id, data)} />}
+      {moderationRequest && <ModerationReasonModal event={moderationRequest.event} action={moderationRequest.action} busy={busy} onClose={() => setModerationRequest(null)} onSubmit={submitModeration} />}
       {notice && <div className={`sw-toast ${notice.type}`}><span>{notice.type === 'success' ? <Check size={17} /> : notice.type === 'error' ? <AlertCircle size={17} /> : <CircleHelp size={17} />}</span>{notice.text}<button onClick={() => setNotice(null)}><X size={15} /></button></div>}
     </div>
   )
@@ -270,7 +293,31 @@ function EventModal({ event, seats, selectedSeats, hold, secondsLeft, busy, onCl
 function AuthModal({ mode, busy, error, onMode, onClose, onSubmit }: { mode: AuthMode; busy: boolean; error: string; onMode: (mode: AuthMode) => void; onClose: () => void; onSubmit: (data: { firstName: string; lastName: string; email: string; password: string }) => void }) {
   const [firstName,setFirstName]=useState('');const [lastName,setLastName]=useState('');const [email,setEmail]=useState('');const [password,setPassword]=useState('')
   function submit(e: FormEvent) { e.preventDefault(); onSubmit({ firstName,lastName,email,password }) }
-  return <div className="sw-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}><section className="sw-auth-modal" role="dialog" aria-modal="true"><button className="sw-icon-button sw-auth-close" onClick={onClose}><X /></button><div className="sw-auth-brand"><span className="sw-brand-icon"><Ticket size={18}/></span> seat<span>wise</span></div><div className="sw-eyebrow"><span/> YOUR NEXT EXPERIENCE STARTS HERE</div><h2>{mode === 'login' ? 'Welcome back.' : 'Make room for good times.'}</h2><p>{mode === 'login' ? 'Sign in to manage your bookings and reserve your seats.' : 'Create an account to reserve seats and keep your tickets together.'}</p><form onSubmit={submit} className="sw-auth-form">{mode === 'register' && <div className="sw-form-two"><label>First name<input required value={firstName} onChange={(e)=>setFirstName(e.target.value)} placeholder="First name"/></label><label>Last name<input required value={lastName} onChange={(e)=>setLastName(e.target.value)} placeholder="Last name"/></label></div>}<label>Email address<input required type="email" value={email} onChange={(e)=>setEmail(e.target.value)} placeholder="you@example.com"/></label><label>Password<input required minLength={mode==='register'?8:1} type="password" value={password} onChange={(e)=>setPassword(e.target.value)} placeholder={mode==='register'?'At least 8 characters':'Your password'}/></label>{error && <div className="sw-form-error"><AlertCircle size={15}/>{error}</div>}<button className="sw-button sw-button-primary sw-full" disabled={busy}>{busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'} <ArrowRight size={16}/></button></form><div className="sw-auth-switch">{mode === 'login' ? 'New to SeatWise?' : 'Already have an account?'} <button onClick={()=>{onMode(mode==='login'?'register':'login')}}>{mode==='login'?'Create an account':'Sign in'}</button></div><div className="sw-demo-credentials"><b>Demo accounts</b><span>Customer: demo@seatwise.dev / SeatWiseDemo@2026</span><span>Organizer: organizer@seatwise.dev / SeatWiseDemo@2026</span></div></section></div>
+  return <div className="sw-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}><section className="sw-auth-modal" role="dialog" aria-modal="true"><button className="sw-icon-button sw-auth-close" onClick={onClose}><X /></button><div className="sw-auth-brand"><span className="sw-brand-icon"><Ticket size={18}/></span> seat<span>wise</span></div><div className="sw-eyebrow"><span/> YOUR NEXT EXPERIENCE STARTS HERE</div><h2>{mode === 'login' ? 'Welcome back.' : 'Make room for good times.'}</h2><p>{mode === 'login' ? 'Sign in to manage your bookings and reserve your seats.' : 'Create a customer account to reserve seats. You can apply to organize events after signing in.'}</p><form onSubmit={submit} className="sw-auth-form">{mode === 'register' && <div className="sw-form-two"><label>First name<input required value={firstName} onChange={(e)=>setFirstName(e.target.value)} placeholder="First name"/></label><label>Last name<input required value={lastName} onChange={(e)=>setLastName(e.target.value)} placeholder="Last name"/></label></div>}<label>Email address<input required type="email" value={email} onChange={(e)=>setEmail(e.target.value)} placeholder="you@example.com"/></label><label>Password<input required minLength={mode==='register'?8:1} type="password" value={password} onChange={(e)=>setPassword(e.target.value)} placeholder={mode==='register'?'At least 8 characters':'Your password'}/></label>{error && <div className="sw-form-error"><AlertCircle size={15}/>{error}</div>}<button className="sw-button sw-button-primary sw-full" disabled={busy}>{busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create customer account'} <ArrowRight size={16}/></button></form><div className="sw-auth-switch">{mode === 'login' ? 'New to SeatWise?' : 'Already have an account?'} <button onClick={()=>{onMode(mode==='login'?'register':'login')}}>{mode==='login'?'Create customer account':'Sign in'}</button></div><div className="sw-demo-credentials"><b>Demo accounts</b><span>Customer: demo@seatwise.dev / SeatWiseDemo@2026</span><span>Organizer: organizer@seatwise.dev / SeatWiseDemo@2026</span><span>Admin: admin@seatwise.dev / SeatWiseAdmin@2026</span></div></section></div>
+}
+
+function OrganizerApplicationModal({ busy, onClose, onSubmit }: { busy: boolean; onClose: () => void; onSubmit: (data: { organizationName: string; description: string }) => Promise<void> }) {
+  const [organizationName,setOrganizationName]=useState('');const [description,setDescription]=useState('')
+  async function submit(e: FormEvent) { e.preventDefault(); await onSubmit({ organizationName, description }) }
+  return <div className="sw-modal-backdrop" onMouseDown={(e)=>{if(e.target===e.currentTarget)onClose()}}><section className="sw-auth-modal" role="dialog" aria-modal="true"><button className="sw-icon-button sw-auth-close" onClick={onClose}><X/></button><div className="sw-eyebrow"><span/> ORGANIZER APPLICATION</div><h2>Tell us what you host.</h2><p>An admin reviews organizer applications. If approved, you can publish and manage your own events.</p><form className="sw-auth-form" onSubmit={(e)=>void submit(e)}><label>Organization or event brand<input required maxLength={180} value={organizationName} onChange={(e)=>setOrganizationName(e.target.value)} placeholder="Your event brand"/></label><label>What kind of events will you organize?<textarea required maxLength={2000} value={description} onChange={(e)=>setDescription(e.target.value)} placeholder="Share your event experience and plans."/></label><button className="sw-button sw-button-primary sw-full" disabled={busy}>{busy?'Submitting…':'Submit for admin review'} <ArrowRight size={16}/></button></form></section></div>
+}
+
+function OrganizerEventEditModal({ event, busy, onClose, onSubmit }: { event: EventListing; busy: boolean; onClose: () => void; onSubmit: (data: UpdateEventInput) => Promise<void> }) {
+  const localDate = (value: string) => { const date = new Date(value); return new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16) }
+  const [title,setTitle]=useState(event.title);const [category,setCategory]=useState(event.category);const [description,setDescription]=useState(event.description);const [venue,setVenue]=useState(event.venue);const [city,setCity]=useState(event.city);const [date,setDate]=useState(localDate(event.eventDate));const [image,setImage]=useState(event.imageUrl ?? '')
+  async function submit(e: FormEvent) { e.preventDefault(); try { await onSubmit({ title,category,description,venue,city,eventDate:new Date(date).toISOString(),imageUrl:image }) } catch { /* Parent shows the API error. */ } }
+  return <div className="sw-modal-backdrop" onMouseDown={(e)=>{if(e.target===e.currentTarget)onClose()}}><section className="sw-auth-modal sw-role-modal-wide" role="dialog" aria-modal="true"><button className="sw-icon-button sw-auth-close" onClick={onClose}><X/></button><div className="sw-eyebrow"><span/> EDIT YOUR EVENT</div><h2>Update event details.</h2><form className="sw-auth-form" onSubmit={(e)=>void submit(e)}><label>Event title<input required maxLength={180} value={title} onChange={(e)=>setTitle(e.target.value)}/></label><div className="sw-form-two"><label>Category<input required value={category} onChange={(e)=>setCategory(e.target.value)}/></label><label>City<input required value={city} onChange={(e)=>setCity(e.target.value)}/></label></div><label>Description<textarea required maxLength={3000} value={description} onChange={(e)=>setDescription(e.target.value)}/></label><div className="sw-form-two"><label>Venue<input required value={venue} onChange={(e)=>setVenue(e.target.value)}/></label><label>Date and time<input required type="datetime-local" value={date} onChange={(e)=>setDate(e.target.value)}/></label></div><label>Poster image URL<input value={image} onChange={(e)=>setImage(e.target.value)}/></label><button className="sw-button sw-button-primary sw-full" disabled={busy}>{busy?'Saving…':'Save event changes'} <ArrowRight size={16}/></button></form></section></div>
+}
+
+function ModerationReasonModal({ event, action, busy, onClose, onSubmit }: { event: ManagedEvent; action: ModerationAction; busy: boolean; onClose: () => void; onSubmit: (reason: string) => Promise<void> }) {
+  const [reason,setReason]=useState('')
+  const copy = {
+    HIDE: { title: 'Hide this event?', detail: 'It will leave public discovery and can be restored later.', button: 'Hide event' },
+    RESTORE: { title: 'Restore this event?', detail: 'It will become visible in public discovery again.', button: 'Restore event' },
+    REMOVE: { title: 'Remove this event?', detail: 'It will be marked cancelled and removed from public discovery. Existing booking records remain, and this action cannot be undone here.', button: 'Confirm removal' },
+  }[action]
+  async function submit(e: FormEvent) { e.preventDefault(); try { await onSubmit(reason.trim()) } catch { /* Parent displays the API error. */ } }
+  return <div className="sw-modal-backdrop" onMouseDown={(e)=>{if(e.target===e.currentTarget&&!busy)onClose()}}><section className="sw-auth-modal" role="dialog" aria-modal="true"><button className="sw-icon-button sw-auth-close" disabled={busy} onClick={onClose}><X/></button><div className="sw-eyebrow"><span/> EVENT MODERATION</div><h2>{copy.title}</h2><p><b>{event.title}</b> · {copy.detail}</p><form className="sw-auth-form" onSubmit={(e)=>void submit(e)}><label>Reason for this action<textarea required maxLength={1000} value={reason} onChange={(e)=>setReason(e.target.value)} placeholder="Add a clear note for the audit log."/></label><div className="sw-governance-actions"><button type="button" className="sw-button sw-button-outline" disabled={busy} onClick={onClose}>Cancel</button><button className={`sw-button ${action==='REMOVE'?'sw-button-danger':'sw-button-primary'}`} disabled={busy||!reason.trim()}>{busy?'Saving…':copy.button}</button></div></form></section></div>
 }
 
 function DashboardView({ user, bookings, onCancel, onDiscover }: { user: UserProfile | null; bookings: Booking[]; onCancel: (booking: Booking) => void; onDiscover: () => void }) {
@@ -278,328 +325,24 @@ function DashboardView({ user, bookings, onCancel, onDiscover }: { user: UserPro
   return <main className="sw-page sw-wrap"><div className="sw-page-heading"><div><div className="sw-eyebrow"><span/> YOUR SEATWISE</div><h1>Your moments,<br/><em>all in one place.</em></h1><p>Welcome back, {user?.firstName}. Keep track of your upcoming plans and past bookings.</p></div><button className="sw-button sw-button-primary" onClick={onDiscover}>Discover events <ArrowRight size={16}/></button></div><div className="sw-dashboard-stats"><div><span><Ticket/></span><b>{bookings.length}</b><small>Total bookings</small></div><div><span><Check/></span><b>{confirmed}</b><small>Confirmed</small></div><div><span><Clock3/></span><b>{active}</b><small>Awaiting payment</small></div></div><div className="sw-list-head"><div><h2>Booking history</h2><p>Your reservations and ticket details.</p></div></div>{bookings.length===0?<div className="sw-empty"><Ticket size={28}/><b>No bookings yet</b><span>Find an event and reserve your seats to see it here.</span><button className="sw-button sw-button-primary" onClick={onDiscover}>Explore events</button></div>:<div className="sw-booking-list">{bookings.map((booking)=> <article className="sw-booking-card" key={booking.id}><div className="sw-booking-date"><b>{dateParts(booking.eventDate).day}</b><span>{dateParts(booking.eventDate).month}</span></div><div className="sw-booking-main"><div className="sw-booking-status"><span className={`sw-status status-${booking.status.toLowerCase()}`}>{booking.status.replaceAll('_',' ')}</span><small>{booking.reference}</small></div><h3>{booking.eventTitle}</h3><p><CalendarDays size={14}/>{dateLabel(booking.eventDate)} <i/> <MapPin size={14}/>{booking.venue}, {booking.city}</p><div className="sw-booking-seats">{booking.seatCodes.map(code=><span key={code}>{code}</span>)}</div></div><div className="sw-booking-price"><small>TOTAL</small><b>{currency(booking.totalAmount)}</b>{booking.status==='CONFIRMED' && new Date(booking.eventDate)>new Date() && <button onClick={()=>onCancel(booking)}>Cancel booking</button>}</div></article>)}</div>}</main>
 }
 
-function OrganizerView({
-  summary,
-  events,
-  busy,
-  onCreate,
-  onUpdate,
-  onRefresh
-}: {
-  summary: AdminSummary | null
-  events: EventListing[]
-  busy: boolean
-  onCreate: (data: CreateEventInput) => Promise<void>
-  onUpdate: (id: string, data: UpdateEventInput) => Promise<void>
-  onRefresh: () => void
-}) {
-  const [title, setTitle] = useState('')
-  const [category, setCategory] = useState('Music')
-  const [description, setDescription] = useState('')
-  const [venue, setVenue] = useState('')
-  const [city, setCity] = useState('Bengaluru')
-  const [date, setDate] = useState('')
-  const [seatCount, setSeatCount] = useState(60)
-  const [price, setPrice] = useState(799)
-  const [image, setImage] = useState('')
-  const [editingId, setEditingId] = useState<string | null>(null)
-
-  function startEditing(event: EventListing) {
-    setEditingId(event.id)
-    setTitle(event.title)
-    setCategory(event.category)
-    setDescription(event.description)
-    setVenue(event.venue)
-    setCity(event.city)
-
-    const parsedDate = new Date(event.eventDate)
-    const localDate = new Date(parsedDate.getTime() - parsedDate.getTimezoneOffset() * 60000)
-    setDate(localDate.toISOString().slice(0, 16))
-    setImage(event.imageUrl ?? '')
-
-    document.getElementById('sw-event-editor')?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'start'
-    })
-  }
-
-  function resetForm() {
-    setEditingId(null)
-    setTitle('')
-    setCategory('Music')
-    setDescription('')
-    setVenue('')
-    setCity('Bengaluru')
-    setDate('')
-    setImage('')
-    setSeatCount(60)
-    setPrice(799)
-  }
-
-  async function submit(e: FormEvent) {
-    e.preventDefault()
-    if (!date || Number.isNaN(new Date(date).getTime())) return
-
-    const eventDate = new Date(date).toISOString()
-
-    if (editingId) {
-      await onUpdate(editingId, {
-        title,
-        category,
-        description,
-        venue,
-        city,
-        eventDate,
-        imageUrl: image
-      })
-      resetForm()
-      return
-    }
-
-    await onCreate({
-      title,
-      category,
-      description,
-      venue,
-      city,
-      eventDate,
-      imageUrl: image,
-      seatCount,
-      basePrice: price
-    })
-    resetForm()
-  }
-
-  return (
-    <main className="sw-page sw-wrap">
-      <div className="sw-page-heading">
-        <div>
-          <div className="sw-eyebrow"><span /> ORGANIZER WORKSPACE</div>
-          <h1>Run your event.<br /><em>Own the experience.</em></h1>
-          <p>Publish events and manage your existing events from one place.</p>
-        </div>
-        <button className="sw-button sw-button-outline" onClick={onRefresh}>
-          <RefreshCw size={15} /> Refresh workspace
-        </button>
-      </div>
-
-      <div className="sw-metric-grid">
-        {[
-          { label: 'Published events', value: summary?.publishedEvents ?? '—', icon: <CalendarDays /> },
-          { label: 'Confirmed bookings', value: summary?.confirmedBookings ?? '—', icon: <Ticket /> },
-          { label: 'Pending payments', value: summary?.pendingBookings ?? '—', icon: <Clock3 /> },
-          { label: 'Gross confirmed revenue', value: summary ? currency(summary.grossRevenue) : '—', icon: <BarChart3 /> }
-        ].map(m => (
-          <div className="sw-metric-card" key={m.label}>
-            <span>{m.icon}</span>
-            <small>{m.label}</small>
-            <b>{m.value}</b>
-          </div>
-        ))}
-      </div>
-
-      <section className="sw-panel" style={{ marginBottom: 24 }}>
-        <div className="sw-panel-heading">
-          <div>
-            <small>EVENT MANAGEMENT</small>
-            <h2>My events</h2>
-            <p>Manage the events you have published.</p>
-          </div>
-          <CalendarDays size={20} />
-        </div>
-
-        {events.length === 0 ? (
-          <div className="sw-empty">
-            <Ticket size={25} />
-            <b>No events found</b>
-            <span>Your published events will appear here.</span>
-          </div>
-        ) : (
-          <div className="sw-organizer-events">
-            {events.map(event => (
-              <article className="sw-organizer-event" key={event.id}>
-                <div
-                  className="sw-organizer-event-poster"
-                  style={event.imageUrl ? { backgroundImage: `url(${event.imageUrl})` } : undefined}
-                  role="img"
-                  aria-label={`${event.title} poster`}
-                >
-                  {!event.imageUrl && <Ticket size={24} />}
-                </div>
-                <div className="sw-organizer-event-details">
-                  <small>{event.category} · {event.city}</small>
-                  <h3>{event.title}</h3>
-                  <p>{event.venue}</p>
-                  <p>{dateLabel(event.eventDate)}</p>
-                </div>
-                <button
-                  type="button"
-                  className="sw-button sw-button-outline"
-                  onClick={() => startEditing(event)}
-                >
-                  Edit event <ArrowUpRight size={15} />
-                </button>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
-
-      <div className="sw-organizer-layout" id="sw-event-editor">
-        <section className="sw-panel">
-          <div className="sw-panel-heading">
-            <div>
-              <small>{editingId ? 'EVENT MANAGEMENT' : 'EVENT SETUP'}</small>
-              <h2>{editingId ? 'Edit event' : 'Publish a new event'}</h2>
-              <p>
-                {editingId
-                  ? 'Update event details and replace the poster. Existing seat inventory is unchanged.'
-                  : 'SeatWise generates the initial seat inventory automatically.'}
-              </p>
-            </div>
-            {editingId ? <RefreshCw size={20} /> : <Plus size={20} />}
-          </div>
-
-          <form className="sw-event-form" onSubmit={(e) => void submit(e)}>
-            <label>
-              Event title
-              <input required maxLength={180} value={title}
-                onChange={e => setTitle(e.target.value)} placeholder="Event title" />
-            </label>
-
-            <div className="sw-form-two">
-              <label>
-                Category
-                <select value={category} onChange={e => setCategory(e.target.value)}>
-                  {['Music', 'Comedy', 'Theatre', 'Conference', 'Other'].map(x =>
-                    <option key={x}>{x}</option>
-                  )}
-                </select>
-              </label>
-              <label>
-                City
-                <input required value={city} onChange={e => setCity(e.target.value)} />
-              </label>
-            </div>
-
-            <label>
-              Description
-              <textarea required maxLength={3000} value={description}
-                onChange={e => setDescription(e.target.value)} />
-            </label>
-
-            <div className="sw-form-two">
-              <label>
-                Venue
-                <input required value={venue} onChange={e => setVenue(e.target.value)} />
-              </label>
-              <label>
-                Event date &amp; time
-                <input required type="datetime-local" value={date}
-                  onChange={e => setDate(e.target.value)} />
-              </label>
-            </div>
-
-            {!editingId && (
-              <div className="sw-form-two">
-                <label>
-                  Seats
-                  <input type="number" min={10} max={260} value={seatCount}
-                    onChange={e => setSeatCount(Number(e.target.value))} />
-                </label>
-                <label>
-                  Base price (₹)
-                  <input type="number" min={100} value={price}
-                    onChange={e => setPrice(Number(e.target.value))} />
-                </label>
-              </div>
-            )}
-
-            <label>
-              Poster image URL
-              <input value={image} onChange={e => setImage(e.target.value)}
-                placeholder="Paste an image URL" />
-            </label>
-
-            {image && (
-              <img
-                src={image}
-                alt="Event poster preview"
-                style={{
-                  width: '100%',
-                  maxHeight: 240,
-                  objectFit: 'contain',
-                  borderRadius: 12
-                }}
-                onError={e => {
-                  e.currentTarget.style.display = 'none'
-                }}
-              />
-            )}
-
-            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-              <button className="sw-button sw-button-primary" disabled={busy}>
-                {busy ? 'Saving…' : editingId ? 'Save changes' : 'Publish event'}
-                <ArrowRight size={16} />
-              </button>
-
-              {editingId && (
-                <button type="button" className="sw-button sw-button-outline"
-                  onClick={resetForm} disabled={busy}>
-                  Cancel editing
-                </button>
-              )}
-            </div>
-          </form>
-        </section>
-
-        <aside className="sw-panel sw-inventory-panel">
-          <div className="sw-panel-heading">
-            <div>
-              <small>INVENTORY HEALTH</small>
-              <h2>Seat inventory</h2>
-              <p>Current platform-wide seat state.</p>
-            </div>
-            <Users size={20} />
-          </div>
-
-          {summary ? (
-            <>
-              <div className="sw-inventory-bar">
-                <span style={{
-                  width: `${
-                    summary.bookedSeats + summary.heldSeats + summary.availableSeats
-                      ? summary.bookedSeats /
-                        (summary.bookedSeats + summary.heldSeats + summary.availableSeats) * 100
-                      : 0
-                  }%`
-                }} />
-              </div>
-              <div className="sw-inventory-row">
-                <i className="dot-available" /><span>Available</span>
-                <b>{summary.availableSeats}</b>
-              </div>
-              <div className="sw-inventory-row">
-                <i className="dot-held" /><span>Temporarily held</span>
-                <b>{summary.heldSeats}</b>
-              </div>
-              <div className="sw-inventory-row">
-                <i className="dot-booked" /><span>Booked</span>
-                <b>{summary.bookedSeats}</b>
-              </div>
-              <div className="sw-inventory-callout">
-                <ShieldCheck size={17} />
-                <span>Seat inventory remains unchanged when event details are edited.</span>
-              </div>
-            </>
-          ) : (
-            <div className="sw-loading">
-              <RefreshCw className="spin" /> Loading summary…
-            </div>
-          )}
-        </aside>
-      </div>
-    </main>
-  )
+function OrganizerView({ summary, events, busy, onCreate, onEdit, onRefresh }: { summary: AdminSummary | null; events: EventListing[]; busy: boolean; onCreate: (data: CreateEventInput)=>Promise<void>; onEdit: (event: EventListing)=>void; onRefresh: ()=>void }) {
+  const [title,setTitle]=useState('');const [category,setCategory]=useState('Music');const [description,setDescription]=useState('');const [venue,setVenue]=useState('');const [city,setCity]=useState('Bengaluru');const [date,setDate]=useState('');const [seatCount,setSeatCount]=useState(60);const [price,setPrice]=useState(799);const [image,setImage]=useState('')
+  async function submit(e:FormEvent){e.preventDefault();try{await onCreate({title,category,description,venue,city,eventDate:new Date(date).toISOString(),imageUrl:image,seatCount,basePrice:price});setTitle('');setDescription('');setVenue('');setDate('');setImage('')}catch{/* Parent displays the API error. */}}
+  return <main className="sw-page sw-wrap"><div className="sw-page-heading"><div><div className="sw-eyebrow"><span/> ORGANIZER WORKSPACE</div><h1>Run your event.<br/><em>Own the experience.</em></h1><p>Publish and update your events. Your metrics and controls only cover events you own.</p></div><button className="sw-button sw-button-outline" onClick={onRefresh}><RefreshCw size={15}/> Refresh workspace</button></div>
+    <div className="sw-metric-grid">{[{label:'Published events',value:summary?.publishedEvents??'—',icon:<CalendarDays/>},{label:'Confirmed bookings',value:summary?.confirmedBookings??'—',icon:<Ticket/>},{label:'Pending payments',value:summary?.pendingBookings??'—',icon:<Clock3/>},{label:'Gross confirmed revenue',value:summary?currency(summary.grossRevenue):'—',icon:<BarChart3/>}].map(m=><div className="sw-metric-card" key={m.label}><span>{m.icon}</span><small>{m.label}</small><b>{m.value}</b></div>)}</div>
+    <section className="sw-panel sw-role-panel"><div className="sw-panel-heading"><div><small>YOUR EVENTS</small><h2>Event listings</h2><p>Only events created by your organizer account appear here.</p></div><CalendarDays size={20}/></div>{events.length?<div className="sw-role-list">{events.map(event=><article className="sw-role-row" key={event.id}><div><span className={`sw-role-status status-${(event.status??'PUBLISHED').toLowerCase()}`}>{event.status??'PUBLISHED'}</span><h3>{event.title}</h3><p>{dateLabel(event.eventDate)} · {event.venue}, {event.city}</p></div><button className="sw-button sw-button-outline" disabled={event.status==='CANCELLED'} onClick={()=>onEdit(event)}>{event.status==='CANCELLED'?'Removed':'Edit details'}</button></article>)}</div>:<p className="sw-role-empty">No events yet. Publish your first event below.</p>}</section>
+    <div className="sw-organizer-layout"><section className="sw-panel"><div className="sw-panel-heading"><div><small>EVENT SETUP</small><h2>Publish a new event</h2><p>SeatWise generates the initial seat inventory automatically.</p></div><Plus size={20}/></div><form className="sw-event-form" onSubmit={(e)=>void submit(e)}><label>Event title<input required maxLength={180} value={title} onChange={e=>setTitle(e.target.value)} placeholder="e.g. Afterglow Sessions"/></label><div className="sw-form-two"><label>Category<select value={category} onChange={e=>setCategory(e.target.value)}>{['Music','Comedy','Theatre','Conference','Other'].map(x=><option key={x}>{x}</option>)}</select></label><label>City<input required value={city} onChange={e=>setCity(e.target.value)} placeholder="Bengaluru"/></label></div><label>Description<textarea required maxLength={3000} value={description} onChange={e=>setDescription(e.target.value)} placeholder="Describe the experience…"/></label><div className="sw-form-two"><label>Venue<input required value={venue} onChange={e=>setVenue(e.target.value)} placeholder="Venue name"/></label><label>Event date & time<input required type="datetime-local" value={date} onChange={e=>setDate(e.target.value)}/></label></div><div className="sw-form-three"><label>Seats<input type="number" min={10} max={260} value={seatCount} onChange={e=>setSeatCount(Number(e.target.value))}/></label><label>Base price (₹)<input type="number" min={100} value={price} onChange={e=>setPrice(Number(e.target.value))}/></label><label>Poster image URL<input value={image} onChange={e=>setImage(e.target.value)} placeholder="Optional URL"/></label></div><button className="sw-button sw-button-primary" disabled={busy}>{busy?'Publishing…':'Publish event'} <ArrowRight size={16}/></button></form></section>
+    <aside className="sw-panel sw-inventory-panel"><div className="sw-panel-heading"><div><small>YOUR INVENTORY</small><h2>Seat inventory</h2><p>Seat state across your events.</p></div><Users size={20}/></div>{summary?<><div className="sw-inventory-bar"><span style={{width:`${summary.bookedSeats+summary.heldSeats+summary.availableSeats?summary.bookedSeats/(summary.bookedSeats+summary.heldSeats+summary.availableSeats)*100:0}%`}}/></div><div className="sw-inventory-row"><i className="dot-available"/><span>Available</span><b>{summary.availableSeats}</b></div><div className="sw-inventory-row"><i className="dot-held"/><span>Temporarily held</span><b>{summary.heldSeats}</b></div><div className="sw-inventory-row"><i className="dot-booked"/><span>Booked</span><b>{summary.bookedSeats}</b></div><div className="sw-inventory-callout"><ShieldCheck size={17}/><span>Admins can hide or remove events that violate platform rules.</span></div></>:<div className="sw-loading"><RefreshCw className="spin"/> Loading summary…</div>}</aside></div>
+  </main>
 }
+
+function AdminView({ summary, applications, events, audit, onDecide, onModerate, onRefresh }: { summary: AdminSummary | null; applications: OrganizerApplication[]; events: ManagedEvent[]; audit: AuditEntry[]; onDecide: (application: OrganizerApplication, decision: 'APPROVED' | 'REJECTED')=>void; onModerate: (event: ManagedEvent, action: 'HIDE' | 'RESTORE' | 'REMOVE')=>void; onRefresh: () => void }) {
+  return <main className="sw-page sw-wrap"><div className="sw-page-heading"><div><div className="sw-eyebrow"><span/> PLATFORM ADMINISTRATION</div><h1>SeatWise,<br/><em>at a glance.</em></h1><p>Review organizer applications, moderate event listings, and inspect the platform audit trail.</p></div><button className="sw-button sw-button-outline" onClick={onRefresh}><RefreshCw size={15}/> Refresh console</button></div>
+    {summary&&<div className="sw-metric-grid">{[{label:'Published events',value:summary.publishedEvents,icon:<CalendarDays/>},{label:'Confirmed bookings',value:summary.confirmedBookings,icon:<Ticket/>},{label:'Pending payments',value:summary.pendingBookings,icon:<Clock3/>},{label:'Gross confirmed revenue',value:currency(summary.grossRevenue),icon:<BarChart3/>}].map(m=><div className="sw-metric-card" key={m.label}><span>{m.icon}</span><small>{m.label}</small><b>{m.value}</b></div>)}</div>}
+    <section className="sw-panel sw-role-panel"><div className="sw-panel-heading"><div><small>ORGANIZER ACCESS</small><h2>Applications awaiting review</h2><p>Approving changes the applicant role. They must sign in again to activate it.</p></div><Users size={20}/></div>{applications.length?<div className="sw-role-list">{applications.map(application=><article className="sw-governance-card" key={application.id}><div className="sw-governance-heading"><div><span className="sw-role-status status-pending">PENDING</span><h3>{application.organizationName}</h3><p>{application.applicantName} · {application.applicantEmail}</p></div><small>{dateLabel(application.submittedAt)}</small></div><p className="sw-governance-description">{application.description}</p><div className="sw-governance-actions"><button className="sw-button sw-button-primary" onClick={()=>onDecide(application,'APPROVED')}>Approve organizer</button><button className="sw-button sw-button-outline" onClick={()=>onDecide(application,'REJECTED')}>Reject with reason</button></div></article>)}</div>:<p className="sw-role-empty">No organizer applications are waiting for review.</p>}</section>
+    <section className="sw-panel sw-role-panel"><div className="sw-panel-heading"><div><small>PLATFORM-WIDE</small><h2>Event moderation</h2><p>Hide a listing, restore a hidden one, or remove it from public discovery. Each action needs a reason and is logged.</p></div><ShieldCheck size={20}/></div>{events.length?<div className="sw-role-list">{events.map(event=><article className="sw-role-row" key={event.id}><div><span className={`sw-role-status status-${event.status.toLowerCase()}`}>{event.status}</span><h3>{event.title}</h3><p>{event.organizerName} · {event.organizerEmail} · {event.city} · {dateLabel(event.eventDate)}</p>{event.moderationNote&&<small className="sw-moderation-note">Last admin note: {event.moderationNote}</small>}</div><div className="sw-governance-actions">{event.status==='PUBLISHED'&&<button className="sw-button sw-button-outline" onClick={()=>onModerate(event,'HIDE')}>Hide</button>}{event.status==='DRAFT'&&<button className="sw-button sw-button-outline" onClick={()=>onModerate(event,'RESTORE')}>Restore</button>}{event.status!=='CANCELLED'&&<button className="sw-button sw-button-danger" onClick={()=>onModerate(event,'REMOVE')}>Remove</button>}</div></article>)}</div>:<p className="sw-role-empty">No events are available for moderation.</p>}</section>
+    <section className="sw-panel sw-role-panel"><div className="sw-panel-heading"><div><small>ACCOUNTABILITY</small><h2>Recent admin actions</h2><p>Approvals and event decisions appear here with actor and reason.</p></div><Clock3 size={20}/></div>{audit.length?<div className="sw-role-list">{audit.map(entry=><article className="sw-audit-row" key={entry.id}><div><b>{entry.action.replaceAll('_',' ')}</b><span>{entry.actorName} · {entry.targetType} · {entry.createdAt ? new Date(entry.createdAt).toLocaleString() : ''}</span>{entry.reason&&<p>{entry.reason}</p>}</div></article>)}</div>:<p className="sw-role-empty">No admin actions have been recorded yet.</p>}</section>
+  </main>
+}
+
 export default App

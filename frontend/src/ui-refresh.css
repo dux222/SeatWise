@@ -226,6 +226,32 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .sw-organizer-banner h3 { margin: 5px 0; color: #23342d; font: 700 19px Manrope, sans-serif; }
 .sw-organizer-banner p { margin: 0; color: #64716b; font-size: 11px; }
 .sw-organizer-banner .sw-button { flex-shrink: 0; }
+.sw-role-modal-wide { width: min(680px, 100%); }
+.sw-role-panel { margin-top: 18px; }
+.sw-role-list { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+.sw-role-row, .sw-governance-card, .sw-audit-row { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 15px; border: 1px solid #e1e3dc; border-radius: 5px; background: #fbfaf6; }
+.sw-role-row h3, .sw-governance-card h3 { margin: 7px 0 4px; color: #26372f; font: 700 15px Manrope, sans-serif; }
+.sw-role-row p, .sw-governance-card p, .sw-audit-row p { margin: 0; color: #758078; font-size: 11px; line-height: 1.55; }
+.sw-role-status { display: inline-flex; padding: 4px 8px; border: 1px solid #d8ded5; border-radius: 999px; color: #466253; background: #edf1e9; font-size: 9px; font-weight: 800; letter-spacing: .5px; }
+.sw-role-status.status-published, .sw-role-status.status-approved { color: #23614e; background: #e5f1e9; }
+.sw-role-status.status-draft, .sw-role-status.status-pending { color: #8a6124; background: #f7f0df; }
+.sw-role-status.status-cancelled, .sw-role-status.status-rejected { color: #934e48; background: #f7e9e5; }
+.sw-role-empty { margin: 16px 0 0; color: #68756d; font-size: 12px; }
+.sw-governance-card { align-items: flex-start; flex-direction: column; }
+.sw-governance-heading { display: flex; width: 100%; align-items: flex-start; justify-content: space-between; gap: 20px; }
+.sw-governance-heading > small { color: #758078; font-size: 10px; white-space: nowrap; }
+.sw-governance-description { max-width: 780px; white-space: pre-wrap; }
+.sw-governance-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.sw-governance-actions .sw-button-danger { color: #874940; border-color: #d8b9b2; background: #fff8f5; }
+.sw-button-danger { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 12px 17px; border: 1px solid #d8b9b2; border-radius: 4px; color: #874940; background: #fff8f5; font-size: 11px; font-weight: 700; }
+.sw-button-danger:hover:not(:disabled) { border-color: #b98276; background: #f8e9e4; }
+.sw-moderation-note { display: block; margin-top: 6px; color: #80584e; font-size: 10px; }
+.sw-audit-row { align-items: flex-start; justify-content: flex-start; }
+.sw-audit-row > div { display: flex; flex-direction: column; gap: 4px; }
+.sw-audit-row b { color: #2f5949; font: 700 11px Manrope, sans-serif; text-transform: capitalize; }
+.sw-audit-row span { color: #758078; font-size: 10px; }
+.sw-auth-form textarea { min-height: 100px; resize: vertical; }
+.sw-auth-modal > .sw-auth-form { margin-top: 18px; }
 .sw-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 0 28px; border-top: 1px solid var(--line); color: #7c8780; font-size: 10px; }
 .sw-footer .sw-brand { font-size: 16px; }
 .sw-footer .sw-brand-icon { width: 27px; height: 27px; }

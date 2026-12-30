@@ -107,10 +107,116 @@ paths:
         '409': { description: Booking is not awaiting payment }
   /admin/summary:
     get:
-      summary: Organizer metrics
+      summary: Platform-wide admin metrics
       responses:
         '200': { description: Platform metrics }
-        '403': { description: Organizer or admin role required }
+        '403': { description: Admin role required }
+  /organizer/summary:
+    get:
+      summary: Current organizer's event metrics
+      responses:
+        '200': { description: Metrics scoped to owned events }
+        '403': { description: Organizer role required }
+  /organizer-applications/mine:
+    get:
+      summary: Current customer's organizer application
+      responses:
+        '200': { description: Current application or null when none exists }
+  /organizer-applications:
+    post:
+      summary: Apply for organizer access
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [organizationName, description]
+              properties:
+                organizationName: { type: string, maxLength: 180 }
+                description: { type: string, maxLength: 2000 }
+      responses:
+        '200': { description: Application submitted for review }
+        '403': { description: Customer role required }
+        '409': { description: Application is already pending or approved }
+  /organizer/events:
+    get:
+      summary: List events owned by the organizer
+      responses:
+        '200': { description: Organizer-owned event listings }
+    post:
+      summary: Publish a new event
+      responses:
+        '200': { description: Event published with generated seat inventory }
+  /organizer/events/{eventId}:
+    put:
+      summary: Update an event owned by the organizer
+      parameters:
+        - in: path
+          name: eventId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Event details updated }
+        '403': { description: Event belongs to another organizer }
+  /admin/applications:
+    get:
+      summary: List pending organizer applications
+      responses:
+        '200': { description: Applications awaiting admin decision }
+        '403': { description: Admin role required }
+  /admin/applications/{applicationId}/decision:
+    post:
+      summary: Approve or reject an organizer application
+      parameters:
+        - in: path
+          name: applicationId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [APPROVED, REJECTED] }
+                note: { type: string, maxLength: 1000 }
+      responses:
+        '200': { description: Application reviewed; approval grants organizer role }
+        '403': { description: Admin role required }
+  /admin/events:
+    get:
+      summary: List events across the platform
+      responses:
+        '200': { description: Events with owner and moderation status }
+  /admin/events/{eventId}/moderation:
+    post:
+      summary: Hide, restore or remove an event
+      parameters:
+        - in: path
+          name: eventId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, reason]
+              properties:
+                action: { type: string, enum: [HIDE, RESTORE, REMOVE] }
+                reason: { type: string, maxLength: 1000 }
+      responses:
+        '200': { description: Event moderation saved and audited }
+        '403': { description: Admin role required }
+  /admin/audit:
+    get:
+      summary: Recent admin audit entries
+      responses:
+        '200': { description: Up to 50 recent actions }
 components:
   securitySchemes:
     bearerAuth:

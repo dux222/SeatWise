@@ -23,9 +23,15 @@ SeatWise is a full-stack event ticketing application built to demonstrate practi
 - Complete a simulated payment using success or failure scenarios.
 - View booking history and cancel eligible future confirmed bookings.
 
-### Organizer / admin
-- View published-event, booking, revenue and seat-state summary metrics.
-- Publish events with generated seat inventory and three pricing tiers.
+### Organizer
+- Apply for organizer access from a customer account; an admin reviews the request.
+- Publish events and edit only events owned by the signed-in organizer.
+- View booking, revenue and seat-state metrics for their own events.
+
+### Admin
+- Review organizer applications and approve or reject with a reason.
+- View platform-wide event, booking, revenue and seat-state metrics.
+- Hide, restore or remove any event from public discovery, with every decision recorded in the audit log.
 
 ### Engineering behaviors
 - Passwords are BCrypt-hashed; protected APIs use stateless JWT authentication and role checks.
@@ -123,6 +129,8 @@ The `-v` option deletes local SeatWise database data. Do not use it unless you i
 | Customer | `demo@seatwise.dev` | `SeatWiseDemo@2026` |
 | Organizer | `organizer@seatwise.dev` | `SeatWiseDemo@2026` |
 | Admin | `admin@seatwise.dev` | `SeatWiseAdmin@2026` |
+
+New signups are customer accounts. A customer can apply for organizer access; after approval, sign out and back in to receive the organizer role in the session.
 
 New registrations are assigned the `CUSTOMER` role. Demo organizer/admin accounts are seeded locally. Never use these credentials for a public deployment.
 

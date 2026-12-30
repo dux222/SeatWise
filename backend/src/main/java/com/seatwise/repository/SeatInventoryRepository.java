@@ -7,6 +7,8 @@ public interface SeatInventoryRepository extends JpaRepository<SeatInventory,UUI
  List<SeatInventory> findByEventIdOrderByRowLabelAscSeatNumberAsc(UUID eventId);
  long countByEventIdAndStatus(UUID eventId,SeatStatus status);
  long countByStatus(SeatStatus status);
+ @Query("select count(s) from SeatInventory s where s.event.organizer.id = :organizerId and s.status = :status")
+ long countByOrganizerAndStatus(@Param("organizerId") UUID organizerId,@Param("status") SeatStatus status);
  @Lock(LockModeType.PESSIMISTIC_WRITE)
  @Query("select s from SeatInventory s where s.event.id = :eventId and s.seatCode in :codes order by s.seatCode")
  List<SeatInventory> lockSeats(@Param("eventId") UUID eventId,@Param("codes") Collection<String> codes);

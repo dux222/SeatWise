@@ -1,54 +1,19 @@
-
 package com.seatwise.api.admin;
-
-import com.seatwise.api.dto.ApiDtos.*;
-import com.seatwise.security.SeatWisePrincipal;
-import com.seatwise.service.AdminService;
-import com.seatwise.service.EventService;
+import com.seatwise.api.dto.ApiDtos.*; import com.seatwise.security.SeatWisePrincipal; import com.seatwise.service.*;
 import jakarta.validation.Valid;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
-
+import java.util.List;
 import java.util.UUID;
-
-@RestController
-@RequestMapping("/api/v1/admin")
+@RestController @RequestMapping("/api/v1/admin")
 public class AdminController {
-
-    private final EventService events;
-    private final AdminService admin;
-
-    public AdminController(EventService events, AdminService admin) {
-        this.events = events;
-        this.admin = admin;
-    }
-
-    @GetMapping("/summary")
-    public AdminSummary summary() {
-        return admin.summary();
-    }
-
-    @PostMapping("/events")
-    public EventResponse create(
-            @Valid @RequestBody CreateEventRequest request,
-            @AuthenticationPrincipal SeatWisePrincipal user) {
-        return events.create(request, user.getId());
-    }
-
-    @GetMapping("/events/mine")
-    public java.util.List<EventResponse> myEvents(
-            @AuthenticationPrincipal SeatWisePrincipal user) {
-        return events.listByOrganizer(user.getId());
-    }
-
-    @PutMapping("/events/{eventId}")
-    public EventResponse update(
-            @PathVariable UUID eventId,
-            @Valid @RequestBody UpdateEventRequest request,
-            @AuthenticationPrincipal SeatWisePrincipal user) {
-
-        boolean isAdmin = user.getRole().name().equals("ADMIN");
-
-        return events.update(eventId, request, user.getId(), isAdmin);
-    }
+ private final AdminService admin;
+ private final PlatformGovernanceService governance;
+ public AdminController(AdminService admin,PlatformGovernanceService governance){this.admin=admin;this.governance=governance;}
+ @GetMapping("/summary") public AdminSummary summary(){return admin.summary();}
+ @GetMapping("/applications") public List<OrganizerApplicationResponse> applications(){return governance.pendingApplications();}
+ @PostMapping("/applications/{id}/decision") public OrganizerApplicationResponse decide(@PathVariable UUID id,@Valid @RequestBody OrganizerApplicationDecision request,@AuthenticationPrincipal SeatWisePrincipal user){return governance.decideApplication(id,user.getId(),request);}
+ @GetMapping("/events") public List<ManagedEventResponse> events(){return governance.managedEvents();}
+ @PostMapping("/events/{id}/moderation") public ManagedEventResponse moderate(@PathVariable UUID id,@Valid @RequestBody EventModerationRequest request,@AuthenticationPrincipal SeatWisePrincipal user){return governance.moderateEvent(id,user.getId(),request);}
+ @GetMapping("/audit") public List<AuditLogResponse> audit(){return governance.recentAudit();}
 }

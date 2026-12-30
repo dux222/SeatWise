@@ -28,4 +28,5 @@ public class AppUser {
     public UserRole getRole() { return role; }
     public Instant getCreatedAt() { return createdAt; }
     public String getFullName() { return firstName + " " + lastName; }
+    public void promoteToOrganizer() { this.role = UserRole.ORGANIZER; }
 }
