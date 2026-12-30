@@ -44,6 +44,8 @@ management:
 app:
   demo-data:
     enabled: ${DEMO_DATA_ENABLED:false}
+  public-events:
+    enabled: ${PUBLIC_EVENTS_ENABLED:false}
   bootstrap:
     admin-email: ${BOOTSTRAP_ADMIN_EMAIL:}
     admin-password: ${BOOTSTRAP_ADMIN_PASSWORD:}
