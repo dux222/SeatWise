@@ -7,7 +7,7 @@ import {
 } from 'lucide-react'
 import {
   api, clearSession, getStoredUser, saveSession, type AdminSummary, type Booking, type CreateEventInput,
-  type EventListing, type Seat, type UserProfile
+  type EventListing, type Seat, type UpdateEventInput, type UserProfile
 } from './services/api'
 import './seatwise.css'
 
@@ -33,6 +33,7 @@ function App() {
   const [secondsLeft, setSecondsLeft] = useState(0)
   const [bookings, setBookings] = useState<Booking[]>([])
   const [summary, setSummary] = useState<AdminSummary | null>(null)
+  const [organizerEvents, setOrganizerEvents] = useState<EventListing[]>([])
   const [authOpen, setAuthOpen] = useState(false)
   const [authMode, setAuthMode] = useState<AuthMode>('login')
   const [authError, setAuthError] = useState('')
@@ -123,7 +124,16 @@ function App() {
 
   async function openOrganizer() {
     setView('organizer')
-    try { setSummary(await api.adminSummary()) } catch (error) { showNotice('error', messageOf(error)) }
+    try {
+      const [dashboard, myEvents] = await Promise.all([
+        api.adminSummary(),
+        api.myEvents()
+      ])
+      setSummary(dashboard)
+      setOrganizerEvents(myEvents)
+    } catch (error) {
+      showNotice('error', messageOf(error))
+    }
   }
 
   async function createEvent(data: CreateEventInput) {
@@ -131,6 +141,26 @@ function App() {
     try { await api.createEvent(data); await loadEvents(); setSummary(await api.adminSummary()); showNotice('success', 'Your event has been published with generated seat inventory.') }
     catch (error) { showNotice('error', messageOf(error)); throw error }
     finally { setBusy(false) }
+  }
+
+  async function updateEvent(eventId: string, data: UpdateEventInput) {
+    setBusy(true)
+    try {
+      await api.updateEvent(eventId, data)
+      await loadEvents()
+      const [dashboard, myEvents] = await Promise.all([
+        api.adminSummary(),
+        api.myEvents()
+      ])
+      setSummary(dashboard)
+      setOrganizerEvents(myEvents)
+      showNotice('success', 'Event updated successfully.')
+    } catch (error) {
+      showNotice('error', messageOf(error))
+      throw error
+    } finally {
+      setBusy(false)
+    }
   }
 
   const featured = events[0]
@@ -196,7 +226,16 @@ function App() {
       </main>}
 
       {view === 'dashboard' && <DashboardView user={user} bookings={bookings} onCancel={cancelBooking} onDiscover={() => setView('discover')} />}
-      {view === 'organizer' && <OrganizerView summary={summary} busy={busy} onCreate={createEvent} onRefresh={openOrganizer} />}
+      {view === 'organizer' && (
+        <OrganizerView
+          summary={summary}
+          events={organizerEvents}
+          busy={busy}
+          onCreate={createEvent}
+          onUpdate={updateEvent}
+          onRefresh={openOrganizer}
+        />
+      )}
 
       <footer className="sw-footer sw-wrap"><a className="sw-brand" href="#top"><span className="sw-brand-icon"><Ticket size={18} /></span><span>seat<span>wise</span></span></a><span>Designed for the moments that matter.</span><span>Portfolio project · Demo payments only</span></footer>
 
@@ -241,14 +280,328 @@ function DashboardView({ user, bookings, onCancel, onDiscover }: { user: UserPro
   return <main className="sw-page sw-wrap"><div className="sw-page-heading"><div><div className="sw-eyebrow"><span/> YOUR SEATWISE</div><h1>Your moments,<br/><em>all in one place.</em></h1><p>Welcome back, {user?.firstName}. Keep track of your upcoming plans and past bookings.</p></div><button className="sw-button sw-button-primary" onClick={onDiscover}>Discover events <ArrowRight size={16}/></button></div><div className="sw-dashboard-stats"><div><span><Ticket/></span><b>{bookings.length}</b><small>Total bookings</small></div><div><span><Check/></span><b>{confirmed}</b><small>Confirmed</small></div><div><span><Clock3/></span><b>{active}</b><small>Awaiting payment</small></div></div><div className="sw-list-head"><div><h2>Booking history</h2><p>Your reservations and ticket details.</p></div></div>{bookings.length===0?<div className="sw-empty"><Ticket size={28}/><b>No bookings yet</b><span>Find an event and reserve your seats to see it here.</span><button className="sw-button sw-button-primary" onClick={onDiscover}>Explore events</button></div>:<div className="sw-booking-list">{bookings.map((booking)=> <article className="sw-booking-card" key={booking.id}><div className="sw-booking-date"><b>{dateParts(booking.eventDate).day}</b><span>{dateParts(booking.eventDate).month}</span></div><div className="sw-booking-main"><div className="sw-booking-status"><span className={`sw-status status-${booking.status.toLowerCase()}`}>{booking.status.replaceAll('_',' ')}</span><small>{booking.reference}</small></div><h3>{booking.eventTitle}</h3><p><CalendarDays size={14}/>{dateLabel(booking.eventDate)} <i/> <MapPin size={14}/>{booking.venue}, {booking.city}</p><div className="sw-booking-seats">{booking.seatCodes.map(code=><span key={code}>{code}</span>)}</div></div><div className="sw-booking-price"><small>TOTAL</small><b>{currency(booking.totalAmount)}</b>{booking.status==='CONFIRMED' && new Date(booking.eventDate)>new Date() && <button onClick={()=>onCancel(booking)}>Cancel booking</button>}</div></article>)}</div>}</main>
 }
 
-function OrganizerView({ summary, busy, onCreate, onRefresh }: { summary: AdminSummary | null; busy: boolean; onCreate: (data: CreateEventInput)=>Promise<void>; onRefresh: ()=>void }) {
-  const [title,setTitle]=useState('');const [category,setCategory]=useState('Music');const [description,setDescription]=useState('');const [venue,setVenue]=useState('');const [city,setCity]=useState('Bengaluru');const [date,setDate]=useState('');const [seatCount,setSeatCount]=useState(60);const [price,setPrice]=useState(799);const [image,setImage]=useState('')
-  async function submit(e:FormEvent){e.preventDefault();const payload:CreateEventInput={title,category,description,venue,city,eventDate:new Date(date).toISOString(),imageUrl:image,seatCount,basePrice:price};await onCreate(payload);setTitle('');setDescription('');setVenue('');setDate('');setImage('')}
-  return <main className="sw-page sw-wrap"><div className="sw-page-heading"><div><div className="sw-eyebrow"><span/> ORGANIZER WORKSPACE</div><h1>Run your event.<br/><em>Own the experience.</em></h1><p>Publish events and monitor your booking activity from one place.</p></div><button className="sw-button sw-button-outline" onClick={onRefresh}><RefreshCw size={15}/> Refresh metrics</button></div>
-    <div className="sw-metric-grid">{[{label:'Published events',value:summary?.publishedEvents??'—',icon:<CalendarDays/>},{label:'Confirmed bookings',value:summary?.confirmedBookings??'—',icon:<Ticket/>},{label:'Pending payments',value:summary?.pendingBookings??'—',icon:<Clock3/>},{label:'Gross confirmed revenue',value:summary?currency(summary.grossRevenue):'—',icon:<BarChart3/>}].map(m=><div className="sw-metric-card" key={m.label}><span>{m.icon}</span><small>{m.label}</small><b>{m.value}</b></div>)}</div>
-    <div className="sw-organizer-layout"><section className="sw-panel"><div className="sw-panel-heading"><div><small>EVENT SETUP</small><h2>Publish a new event</h2><p>SeatWise generates the initial seat inventory automatically.</p></div><Plus size={20}/></div><form className="sw-event-form" onSubmit={(e)=>void submit(e)}><label>Event title<input required maxLength={180} value={title} onChange={e=>setTitle(e.target.value)} placeholder="e.g. Afterglow Sessions"/></label><div className="sw-form-two"><label>Category<select value={category} onChange={e=>setCategory(e.target.value)}>{['Music','Comedy','Theatre','Conference','Other'].map(x=><option key={x}>{x}</option>)}</select></label><label>City<input required value={city} onChange={e=>setCity(e.target.value)} placeholder="Bengaluru"/></label></div><label>Description<textarea required maxLength={3000} value={description} onChange={e=>setDescription(e.target.value)} placeholder="Describe the experience…"/></label><div className="sw-form-two"><label>Venue<input required value={venue} onChange={e=>setVenue(e.target.value)} placeholder="Venue name"/></label><label>Event date & time<input required type="datetime-local" value={date} onChange={e=>setDate(e.target.value)}/></label></div><div className="sw-form-three"><label>Seats<input type="number" min={10} max={260} value={seatCount} onChange={e=>setSeatCount(Number(e.target.value))}/></label><label>Base price (₹)<input type="number" min={100} value={price} onChange={e=>setPrice(Number(e.target.value))}/></label><label>Poster image URL<input value={image} onChange={e=>setImage(e.target.value)} placeholder="Optional URL"/></label></div><button className="sw-button sw-button-primary" disabled={busy}>{busy?'Publishing…':'Publish event'} <ArrowRight size={16}/></button></form></section>
-    <aside className="sw-panel sw-inventory-panel"><div className="sw-panel-heading"><div><small>INVENTORY HEALTH</small><h2>Seat inventory</h2><p>Current platform-wide seat state.</p></div><Users size={20}/></div>{summary?<><div className="sw-inventory-bar"><span style={{width:`${summary.bookedSeats+summary.heldSeats+summary.availableSeats?summary.bookedSeats/(summary.bookedSeats+summary.heldSeats+summary.availableSeats)*100:0}%`}}/></div><div className="sw-inventory-row"><i className="dot-available"/><span>Available</span><b>{summary.availableSeats}</b></div><div className="sw-inventory-row"><i className="dot-held"/><span>Temporarily held</span><b>{summary.heldSeats}</b></div><div className="sw-inventory-row"><i className="dot-booked"/><span>Booked</span><b>{summary.bookedSeats}</b></div><div className="sw-inventory-callout"><ShieldCheck size={17}/><span>Seat inventory is stored in PostgreSQL. Redis is used as a short-lived hold cache; database transactions remain authoritative.</span></div></>:<div className="sw-loading"><RefreshCw className="spin"/> Loading summary…</div>}</aside></div>
-  </main>
-}
+function OrganizerView({
+  summary,
+  events,
+  busy,
+  onCreate,
+  onUpdate,
+  onRefresh
+}: {
+  summary: AdminSummary | null
+  events: EventListing[]
+  busy: boolean
+  onCreate: (data: CreateEventInput) => Promise<void>
+  onUpdate: (id: string, data: UpdateEventInput) => Promise<void>
+  onRefresh: () => void
+}) {
+  const [title, setTitle] = useState('')
+  const [category, setCategory] = useState('Music')
+  const [description, setDescription] = useState('')
+  const [venue, setVenue] = useState('')
+  const [city, setCity] = useState('Bengaluru')
+  const [date, setDate] = useState('')
+  const [seatCount, setSeatCount] = useState(60)
+  const [price, setPrice] = useState(799)
+  const [image, setImage] = useState('')
+  const [editingId, setEditingId] = useState<string | null>(null)
 
+  function startEditing(event: EventListing) {
+    setEditingId(event.id)
+    setTitle(event.title)
+    setCategory(event.category)
+    setDescription(event.description)
+    setVenue(event.venue)
+    setCity(event.city)
+
+    const parsedDate = new Date(event.eventDate)
+    const localDate = new Date(parsedDate.getTime() - parsedDate.getTimezoneOffset() * 60000)
+    setDate(localDate.toISOString().slice(0, 16))
+    setImage(event.imageUrl ?? '')
+
+    document.getElementById('sw-event-editor')?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'start'
+    })
+  }
+
+  function resetForm() {
+    setEditingId(null)
+    setTitle('')
+    setCategory('Music')
+    setDescription('')
+    setVenue('')
+    setCity('Bengaluru')
+    setDate('')
+    setImage('')
+    setSeatCount(60)
+    setPrice(799)
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    if (!date || Number.isNaN(new Date(date).getTime())) return
+
+    const eventDate = new Date(date).toISOString()
+
+    if (editingId) {
+      await onUpdate(editingId, {
+        title,
+        category,
+        description,
+        venue,
+        city,
+        eventDate,
+        imageUrl: image
+      })
+      resetForm()
+      return
+    }
+
+    await onCreate({
+      title,
+      category,
+      description,
+      venue,
+      city,
+      eventDate,
+      imageUrl: image,
+      seatCount,
+      basePrice: price
+    })
+    resetForm()
+  }
+
+  return (
+    <main className="sw-page sw-wrap">
+      <div className="sw-page-heading">
+        <div>
+          <div className="sw-eyebrow"><span /> ORGANIZER WORKSPACE</div>
+          <h1>Run your event.<br /><em>Own the experience.</em></h1>
+          <p>Publish events and manage your existing events from one place.</p>
+        </div>
+        <button className="sw-button sw-button-outline" onClick={onRefresh}>
+          <RefreshCw size={15} /> Refresh workspace
+        </button>
+      </div>
+
+      <div className="sw-metric-grid">
+        {[
+          { label: 'Published events', value: summary?.publishedEvents ?? '—', icon: <CalendarDays /> },
+          { label: 'Confirmed bookings', value: summary?.confirmedBookings ?? '—', icon: <Ticket /> },
+          { label: 'Pending payments', value: summary?.pendingBookings ?? '—', icon: <Clock3 /> },
+          { label: 'Gross confirmed revenue', value: summary ? currency(summary.grossRevenue) : '—', icon: <BarChart3 /> }
+        ].map(m => (
+          <div className="sw-metric-card" key={m.label}>
+            <span>{m.icon}</span>
+            <small>{m.label}</small>
+            <b>{m.value}</b>
+          </div>
+        ))}
+      </div>
+
+      <section className="sw-panel" style={{ marginBottom: 24 }}>
+        <div className="sw-panel-heading">
+          <div>
+            <small>EVENT MANAGEMENT</small>
+            <h2>My events</h2>
+            <p>Manage the events you have published.</p>
+          </div>
+          <CalendarDays size={20} />
+        </div>
+
+        {events.length === 0 ? (
+          <div className="sw-empty">
+            <Ticket size={25} />
+            <b>No events found</b>
+            <span>Your published events will appear here.</span>
+          </div>
+        ) : (
+          <div className="sw-organizer-events">
+            {events.map(event => (
+              <article className="sw-organizer-event" key={event.id}>
+                <div
+                  className="sw-organizer-event-poster"
+                  style={event.imageUrl ? { backgroundImage: `url(${event.imageUrl})` } : undefined}
+                  role="img"
+                  aria-label={`${event.title} poster`}
+                >
+                  {!event.imageUrl && <Ticket size={24} />}
+                </div>
+                <div className="sw-organizer-event-details">
+                  <small>{event.category} · {event.city}</small>
+                  <h3>{event.title}</h3>
+                  <p>{event.venue}</p>
+                  <p>{dateLabel(event.eventDate)}</p>
+                </div>
+                <button
+                  type="button"
+                  className="sw-button sw-button-outline"
+                  onClick={() => startEditing(event)}
+                >
+                  Edit event <ArrowUpRight size={15} />
+                </button>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <div className="sw-organizer-layout" id="sw-event-editor">
+        <section className="sw-panel">
+          <div className="sw-panel-heading">
+            <div>
+              <small>{editingId ? 'EVENT MANAGEMENT' : 'EVENT SETUP'}</small>
+              <h2>{editingId ? 'Edit event' : 'Publish a new event'}</h2>
+              <p>
+                {editingId
+                  ? 'Update event details and replace the poster. Existing seat inventory is unchanged.'
+                  : 'SeatWise generates the initial seat inventory automatically.'}
+              </p>
+            </div>
+            {editingId ? <RefreshCw size={20} /> : <Plus size={20} />}
+          </div>
+
+          <form className="sw-event-form" onSubmit={(e) => void submit(e)}>
+            <label>
+              Event title
+              <input required maxLength={180} value={title}
+                onChange={e => setTitle(e.target.value)} placeholder="Event title" />
+            </label>
+
+            <div className="sw-form-two">
+              <label>
+                Category
+                <select value={category} onChange={e => setCategory(e.target.value)}>
+                  {['Music', 'Comedy', 'Theatre', 'Conference', 'Other'].map(x =>
+                    <option key={x}>{x}</option>
+                  )}
+                </select>
+              </label>
+              <label>
+                City
+                <input required value={city} onChange={e => setCity(e.target.value)} />
+              </label>
+            </div>
+
+            <label>
+              Description
+              <textarea required maxLength={3000} value={description}
+                onChange={e => setDescription(e.target.value)} />
+            </label>
+
+            <div className="sw-form-two">
+              <label>
+                Venue
+                <input required value={venue} onChange={e => setVenue(e.target.value)} />
+              </label>
+              <label>
+                Event date &amp; time
+                <input required type="datetime-local" value={date}
+                  onChange={e => setDate(e.target.value)} />
+              </label>
+            </div>
+
+            {!editingId && (
+              <div className="sw-form-two">
+                <label>
+                  Seats
+                  <input type="number" min={10} max={260} value={seatCount}
+                    onChange={e => setSeatCount(Number(e.target.value))} />
+                </label>
+                <label>
+                  Base price (₹)
+                  <input type="number" min={100} value={price}
+                    onChange={e => setPrice(Number(e.target.value))} />
+                </label>
+              </div>
+            )}
+
+            <label>
+              Poster image URL
+              <input value={image} onChange={e => setImage(e.target.value)}
+                placeholder="Paste an image URL" />
+            </label>
+
+            {image && (
+              <img
+                src={image}
+                alt="Event poster preview"
+                style={{
+                  width: '100%',
+                  maxHeight: 240,
+                  objectFit: 'contain',
+                  borderRadius: 12
+                }}
+                onError={e => {
+                  e.currentTarget.style.display = 'none'
+                }}
+              />
+            )}
+
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+              <button className="sw-button sw-button-primary" disabled={busy}>
+                {busy ? 'Saving…' : editingId ? 'Save changes' : 'Publish event'}
+                <ArrowRight size={16} />
+              </button>
+
+              {editingId && (
+                <button type="button" className="sw-button sw-button-outline"
+                  onClick={resetForm} disabled={busy}>
+                  Cancel editing
+                </button>
+              )}
+            </div>
+          </form>
+        </section>
+
+        <aside className="sw-panel sw-inventory-panel">
+          <div className="sw-panel-heading">
+            <div>
+              <small>INVENTORY HEALTH</small>
+              <h2>Seat inventory</h2>
+              <p>Current platform-wide seat state.</p>
+            </div>
+            <Users size={20} />
+          </div>
+
+          {summary ? (
+            <>
+              <div className="sw-inventory-bar">
+                <span style={{
+                  width: `${
+                    summary.bookedSeats + summary.heldSeats + summary.availableSeats
+                      ? summary.bookedSeats /
+                        (summary.bookedSeats + summary.heldSeats + summary.availableSeats) * 100
+                      : 0
+                  }%`
+                }} />
+              </div>
+              <div className="sw-inventory-row">
+                <i className="dot-available" /><span>Available</span>
+                <b>{summary.availableSeats}</b>
+              </div>
+              <div className="sw-inventory-row">
+                <i className="dot-held" /><span>Temporarily held</span>
+                <b>{summary.heldSeats}</b>
+              </div>
+              <div className="sw-inventory-row">
+                <i className="dot-booked" /><span>Booked</span>
+                <b>{summary.bookedSeats}</b>
+              </div>
+              <div className="sw-inventory-callout">
+                <ShieldCheck size={17} />
+                <span>Seat inventory remains unchanged when event details are edited.</span>
+              </div>
+            </>
+          ) : (
+            <div className="sw-loading">
+              <RefreshCw className="spin" /> Loading summary…
+            </div>
+          )}
+        </aside>
+      </div>
+    </main>
+  )
+}
 export default App

@@ -14,6 +14,15 @@ export interface Booking {
 export interface PaymentResponse { status: string; message: string; providerReference: string | null; booking: Booking }
 export interface AdminSummary { publishedEvents: number; confirmedBookings: number; pendingBookings: number; grossRevenue: number; availableSeats: number; heldSeats: number; bookedSeats: number }
 export interface CreateEventInput { title: string; category: string; description: string; venue: string; city: string; eventDate: string; imageUrl: string; seatCount: number; basePrice: number }
+export interface UpdateEventInput {
+  title: string
+  category: string
+  description: string
+  venue: string
+  city: string
+  eventDate: string
+  imageUrl: string
+}
 
 const TOKEN_KEY = 'seatwise_token'
 const USER_KEY = 'seatwise_user'
@@ -57,4 +66,11 @@ export const api = {
   releaseHold: (bookingId: string) => request<Booking>(`/bookings/${bookingId}/hold`, { method: 'DELETE' }),
   adminSummary: () => request<AdminSummary>('/admin/summary'),
   createEvent: (data: CreateEventInput) => request<EventListing>('/admin/events', { method: 'POST', body: JSON.stringify(data) }),
+    myEvents: () => request<EventListing[]>('/admin/events/mine'),
+
+  updateEvent: (eventId: string, data: UpdateEventInput) =>
+    request<EventListing>(`/admin/events/${eventId}`, {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    }),
 }

@@ -19,6 +19,15 @@ public final class ApiDtos {
  public record PaymentRequest(@NotBlank String outcome,@NotBlank String method) {}
  public record PaymentResponse(String status,String message,String providerReference,BookingResponse booking) {}
  public record CreateEventRequest(@NotBlank @Size(max=180) String title,@NotBlank String category,@NotBlank @Size(max=3000) String description,@NotBlank String venue,@NotBlank String city,@NotNull Instant eventDate,String imageUrl,@Min(10) @Max(260) int seatCount,@NotNull @DecimalMin("100.00") BigDecimal basePrice) {}
+ public record UpdateEventRequest(
+    @NotBlank @Size(max=180) String title,
+    @NotBlank String category,
+    @NotBlank @Size(max=3000) String description,
+    @NotBlank String venue,
+    @NotBlank String city,
+    @NotNull Instant eventDate,
+    String imageUrl
+) {}
  public record AdminSummary(long publishedEvents,long confirmedBookings,long pendingBookings,BigDecimal grossRevenue,long availableSeats,long heldSeats,long bookedSeats) {}
  public record MessageResponse(String message) {}
 }
