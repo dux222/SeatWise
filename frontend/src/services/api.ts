@@ -21,6 +21,7 @@ export interface AuditEntry { id: string; actorName: string; action: string; tar
 
 const TOKEN_KEY = 'seatwise_token'
 const USER_KEY = 'seatwise_user'
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/+$/, '')
 export const getToken = () => localStorage.getItem(TOKEN_KEY)
 export const getStoredUser = (): UserProfile | null => {
   try { const raw = localStorage.getItem(USER_KEY); return raw ? JSON.parse(raw) as UserProfile : null } catch { return null }
@@ -36,7 +37,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (options.body) headers.set('Content-Type', 'application/json')
   const token = getToken()
   if (token) headers.set('Authorization', `Bearer ${token}`)
-  const response = await fetch(`/api/v1${path}`, { ...options, headers })
+  const response = await fetch(`${API_BASE_URL}${path}`, { ...options, headers })
   const text = await response.text()
   let payload: unknown = null
   if (text) {

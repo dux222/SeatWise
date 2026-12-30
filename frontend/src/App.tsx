@@ -109,7 +109,11 @@ function App() {
     if (!hold) return
     setBusy(true)
     try {
-      const result = await api.pay(hold.id, crypto.randomUUID(), outcome, 'UPI')
+      const keyName = `seatwise:payment:${hold.id}`
+      const idempotencyKey = sessionStorage.getItem(keyName) ?? crypto.randomUUID()
+      sessionStorage.setItem(keyName, idempotencyKey)
+      const result = await api.pay(hold.id, idempotencyKey, outcome, 'UPI')
+      sessionStorage.removeItem(keyName)
       setHold(null); setSelectedEvent(null); await loadEvents(); await loadBookings()
       showNotice(result.status === 'SUCCESS' ? 'success' : 'error', result.message)
       if (result.status === 'SUCCESS') setView('dashboard')

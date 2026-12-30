@@ -103,7 +103,8 @@ paths:
                 outcome: { type: string, enum: [SUCCESS, FAILURE] }
                 method: { type: string, enum: [CARD, UPI, NETBANKING] }
       responses:
-        '200': { description: Payment result }
+        '200': { description: Payment result or replay of a previously stored result }
+        '409': { description: Key was previously used for a different booking or payment request }
         '409': { description: Booking is not awaiting payment }
   /admin/summary:
     get:

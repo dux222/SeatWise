@@ -77,6 +77,7 @@ Open `backend/` in IntelliJ IDEA. Set Project SDK to JDK 21, let Maven sync, the
 Or from PowerShell:
 
 ```powershell
+$env:DEMO_DATA_ENABLED = "true"
 cd backend
 mvn spring-boot:run
 ```
@@ -137,9 +138,11 @@ New registrations are assigned the `CUSTOMER` role. Demo organizer/admin account
 ## API and documentation
 
 - API base: `http://localhost:8080/api/v1`
+- A separate frontend host can use `VITE_API_BASE_URL` (for example, `https://seatwise-api.example.com/api/v1`).
 - OpenAPI 3.1 contract: [`docs/openapi.yaml`](docs/openapi.yaml)
 - Human-readable endpoint guide: [`docs/api-reference.md`](docs/api-reference.md)
 - Architecture and concurrency notes: [`docs/architecture.md`](docs/architecture.md)
+- Render deployment steps: [`docs/deploy-render.md`](docs/deploy-render.md)
 
 ## Tests and load experiments
 
@@ -158,19 +161,22 @@ npm install
 npm run build
 ```
 
-k6 seat-contention experiment (requires k6 and a fresh event with seat A1 available):
+k6 seat-contention experiment (requires k6 and a published event with the selected seat available in a disposable test database):
 
 ```powershell
-k6 run -e BASE_URL=http://localhost:8080 -e SEAT_CODE=A1 load-tests/seat-contention.js
+$eventId = "<published-event-uuid>"
+k6 run -e BASE_URL=http://localhost:8080 -e EVENT_ID=$eventId -e SEAT_CODE=A1 load-tests/seat-contention.js
 ```
 
 k6 end-to-end booking-flow benchmark:
 
 ```powershell
-k6 run -e BASE_URL=http://localhost:8080 load-tests/booking-flow.js
+k6 run -e BASE_URL=http://localhost:8080 -e VUS=5 -e ITERATIONS=1 load-tests/booking-flow.js
 ```
 
-Run load experiments only against a disposable local/test environment. Capture your own p95 latency, request rate and failure data; don't present unmeasured performance claims on a resume.
+The contention scenario expects exactly one successful hold and `VUS - 1` conflicts; it releases the winning hold during teardown. The booking-flow scenario registers unique test customers, confirms demo bookings, and cancels those bookings to release the seats. Use a disposable database and increase `VUS` and `ITERATIONS` only while the test events have enough available seats.
+
+Run load experiments only against a disposable local/test environment. Save a real result summary, including the hardware/runtime setup, p95 latency, request rate, checks, and failures. Do not copy example numbers or claim capacity without measurements from your run.
 
 ## GitHub Actions
 

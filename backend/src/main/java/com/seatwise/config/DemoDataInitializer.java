@@ -1,8 +1,10 @@
 package com.seatwise.config;
 import com.seatwise.domain.user.*; import com.seatwise.domain.event.*; import com.seatwise.domain.booking.*; import com.seatwise.repository.*;
 import org.springframework.boot.CommandLineRunner; import org.springframework.context.annotation.Bean; import org.springframework.context.annotation.Configuration; import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import java.math.BigDecimal; import java.time.Instant; import java.time.temporal.ChronoUnit; import java.util.*;
 @Configuration
+@ConditionalOnProperty(prefix="app.demo-data",name="enabled",havingValue="true")
 public class DemoDataInitializer {
  @Bean CommandLineRunner seedDemoData(UserRepository users,EventRepository events,SeatInventoryRepository seats,PasswordEncoder encoder){return args->{
   AppUser admin=users.findByEmailIgnoreCase("admin@seatwise.dev").orElseGet(()->users.save(new AppUser("SeatWise","Admin","admin@seatwise.dev",encoder.encode("SeatWiseAdmin@2026"),UserRole.ADMIN)));

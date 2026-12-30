@@ -30,7 +30,7 @@ spring:
   jackson:
     serialization:
 server:
-  port: ${SERVER_PORT:8080}
+  port: ${PORT:${SERVER_PORT:8080}}
   error:
     include-message: always
 management:
@@ -42,6 +42,11 @@ management:
     health:
       show-details: never
 app:
+  demo-data:
+    enabled: ${DEMO_DATA_ENABLED:false}
+  bootstrap:
+    admin-email: ${BOOTSTRAP_ADMIN_EMAIL:}
+    admin-password: ${BOOTSTRAP_ADMIN_PASSWORD:}
   jwt:
     secret: ${JWT_SECRET:seatwise-local-jwt-secret-change-before-any-public-deployment-2026}
     expiration-minutes: ${JWT_EXPIRATION_MINUTES:720}

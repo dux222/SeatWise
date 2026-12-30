@@ -1,8 +1,13 @@
 import http from 'k6/http'
-import { check, sleep } from 'k6'
+import { check } from 'k6'
 import { Counter } from 'k6/metrics'
 const confirmed = new Counter('seatwise_confirmed_bookings')
-export const options = { stages: [{ duration: '15s', target: 5 }, { duration: '30s', target: 15 }, { duration: '15s', target: 0 }], thresholds: { http_req_duration: ['p(95)<1500'] } }
+const VUS = Number(__ENV.VUS || 5)
+const ITERATIONS = Number(__ENV.ITERATIONS || 1)
+export const options = {
+  scenarios: { booking_flow: { executor: 'per-vu-iterations', vus: VUS, iterations: ITERATIONS, maxDuration: '180s' } },
+  thresholds: { checks: ['rate==1'], http_req_failed: ['rate==0'], seatwise_confirmed_bookings: [`count==${VUS * ITERATIONS}`] },
+}
 const BASE = __ENV.BASE_URL || 'http://localhost:8080'
 export default function () {
   const suffix = `${__VU}-${__ITER}-${Date.now()}`
@@ -22,6 +27,9 @@ export default function () {
   if (hold.status !== 200) return
   const bookingId = hold.json('id')
   const payment = http.post(`${BASE}/api/v1/bookings/${bookingId}/payment`, JSON.stringify({ outcome: 'SUCCESS', method: 'UPI' }), { headers: { ...auth.headers, 'Idempotency-Key': `k6-${suffix}` } })
-  if (check(payment, { 'payment confirms booking': r => r.status === 200 && r.json('status') === 'SUCCESS' })) confirmed.add(1)
-  sleep(0.2)
+  if (check(payment, { 'payment confirms booking': r => r.status === 200 && r.json('status') === 'SUCCESS' })) {
+    confirmed.add(1)
+    const cancellation = http.post(`${BASE}/api/v1/bookings/${bookingId}/cancel`, null, { headers: auth.headers })
+    check(cancellation, { 'load-test booking is cancelled and its seat is released': r => r.status === 200 })
+  }
 }

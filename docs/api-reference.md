@@ -31,7 +31,7 @@ Both return `{ token, user: { id, firstName, lastName, email, role } }`.
 | DELETE | `/bookings/{bookingId}/hold` | Booking owner | Release a pending hold |
 | POST | `/bookings/{bookingId}/cancel` | Booking owner | Cancel a future confirmed booking and release seats |
 
-Payment body: `{ "outcome": "SUCCESS", "method": "UPI" }`. `outcome` can be `SUCCESS` or `FAILURE`; `method` can be `UPI`, `CARD` or `NETBANKING`. This is a simulator only and does not process money.
+Payment body: `{ "outcome": "SUCCESS", "method": "UPI" }`. `outcome` can be `SUCCESS` or `FAILURE`; `method` can be `UPI`, `CARD` or `NETBANKING`. Retrying the same booking with the same key and same details returns the stored result. Reusing a key for a different booking or different details returns `409 Conflict`. This is a simulator only and does not process money.
 
 ## Organizer applications
 

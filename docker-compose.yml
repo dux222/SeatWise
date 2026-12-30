@@ -50,6 +50,7 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD:-seatwise_local_redis_password_change_me}
       JWT_SECRET: ${JWT_SECRET:-seatwise-local-jwt-secret-change-before-any-public-deployment-2026}
       FRONTEND_ORIGIN: http://localhost:5173
+      DEMO_DATA_ENABLED: ${DEMO_DATA_ENABLED:-true}
       HOLD_DURATION_MINUTES: ${HOLD_DURATION_MINUTES:-8}
     ports:
       - "8080:8080"
